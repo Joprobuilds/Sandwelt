@@ -47,8 +47,9 @@ for name, c, line in [("sand_concrete", (201, 176, 128), (178, 153, 108)),
                       ("dark_metal", (52, 54, 60), (90, 94, 104))]:
     img = new(16, 16)
     rect(img, 0, 0, 16, 16, c)
-    rect(img, 0, 15, 16, 1, line)
-    rect(img, 15, 0, 1, 16, line)
+    if name != "palace_stone":
+        rect(img, 0, 15, 16, 1, line)
+        rect(img, 15, 0, 1, 16, line)
     save(f"block/{name}.png", img)
 
 for name, c in [("thumper_side", (70, 72, 80)), ("thumper_top", (110, 112, 120))]:
@@ -206,4 +207,19 @@ for y in range(32):
         elif d < 16:
             img[y][x] = (255, 215, 110, int(200 * (16 - d) / 7))
 save("environment/sun.png", img)
+for part in ["top", "bottom"]:
+    img = new(16, 16)
+    rect(img, 0, 0, 16, 16, (105, 108, 115), 4)
+    rect(img, 0, 0, 1, 16, (70, 72, 80))
+    rect(img, 15, 0, 1, 16, (70, 72, 80))
+    if part == "top":
+        rect(img, 5, 3, 6, 2, (45, 48, 58))
+    else:
+        rect(img, 12, 1, 2, 3, (190, 193, 198))
+    save(f"block/gray_door_{part}.png", img)
+img = new(16, 16)
+rect(img, 4, 1, 8, 14, (105, 108, 115), 4)
+rect(img, 6, 3, 4, 2, (45, 48, 58))
+rect(img, 10, 8, 1, 2, (200, 200, 205))
+save("item/gray_door.png", img)
 print("Texturen erzeugt")

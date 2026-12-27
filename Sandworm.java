@@ -143,7 +143,7 @@ public class Sandworm extends Monster {
                 .add(Attributes.ATTACK_DAMAGE, 14)
                 .add(Attributes.ATTACK_KNOCKBACK, 1.5)
                 .add(Attributes.KNOCKBACK_RESISTANCE, 1.0)
-                .add(Attributes.MOVEMENT_SPEED, 0.25)
+                .add(Attributes.MOVEMENT_SPEED, 0.38)
                 .add(Attributes.FOLLOW_RANGE, 48);
     }
 
@@ -166,6 +166,7 @@ public class Sandworm extends Monster {
         setMaxUpStep(Math.max(1f, 2f * size));
         getAttribute(Attributes.MAX_HEALTH).setBaseValue(Math.min(1024, 500 * size));
         getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(12 * size);
+        getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.38);
     }
 
     @Override
@@ -357,7 +358,7 @@ public class Sandworm extends Monster {
 
     @Override
     protected float getRiddenSpeed(Player player) {
-        return (float) getAttributeValue(Attributes.MOVEMENT_SPEED) * 1.3f;
+        return (float) getAttributeValue(Attributes.MOVEMENT_SPEED) * 1.2f;
     }
 
     @Override

@@ -4,6 +4,10 @@ import de.sandwelt.entity.DesertNomad;
 import de.sandwelt.entity.DesertSoldier;
 import de.sandwelt.entity.Sandworm;
 import net.minecraft.core.registries.Registries;
+import com.mojang.serialization.Codec;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.state.properties.BlockSetType;
+import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -58,6 +62,17 @@ public class SandWelt {
             () -> new Block(BlockBehaviour.Properties.of().strength(4f, 8f).sound(SoundType.METAL)));
     public static final RegistryObject<Block> THUMPER = block("thumper",
             () -> new ThumperBlock(BlockBehaviour.Properties.of().strength(2f, 6f).sound(SoundType.METAL)));
+
+    public static final RegistryObject<Block> GRAY_DOOR = BLOCKS.register("gray_door",
+            () -> new DoorBlock(BlockBehaviour.Properties.of().strength(3f).sound(SoundType.METAL).noOcclusion(),
+                    BlockSetType.SPRUCE));
+    public static final RegistryObject<Item> GRAY_DOOR_ITEM = ITEMS.register("gray_door",
+            () -> new DoubleHighBlockItem(GRAY_DOOR.get(), new Item.Properties()));
+
+    public static final DeferredRegister<Codec<? extends DensityFunction>> DENSITY =
+            DeferredRegister.create(Registries.DENSITY_FUNCTION_TYPE, ID);
+    public static final RegistryObject<Codec<? extends DensityFunction>> CITY_MASK =
+            DENSITY.register("city_mask", () -> CommonEvents.CityMask.CODEC.codec());
 
     // Entities
     public static final RegistryObject<EntityType<DesertSoldier>> SOLDIER = ENTITIES.register("desert_soldier",
@@ -134,6 +149,7 @@ public class SandWelt {
         ENTITIES.register(bus);
         TABS.register(bus);
         FEATURES.register(bus);
+        DENSITY.register(bus);
     }
 
     private static BlockBehaviour.Properties stone() {

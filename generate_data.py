@@ -26,6 +26,30 @@ for b in ["sand_concrete", "palace_stone", "dark_metal", "thumper"]:
         "rolls": 1, "entries": [{"type": "minecraft:item", "name": f"{M}:{b}"}],
         "conditions": [{"condition": "minecraft:survives_explosion"}]}]})
 
+# ---------- Graue Tuer ----------
+variants = {}
+for facing, turn in [("east", 0), ("south", 90), ("west", 180), ("north", 270)]:
+    for half, part in [("lower", "bottom"), ("upper", "top")]:
+        for hinge in ["left", "right"]:
+            for opened in [False, True]:
+                name = f"door_{part}_{hinge}" + ("_open" if opened else "")
+                extra = (90 if hinge == "left" else 270) if opened else 0
+                entry = {"model": f"{M}:block/gray_{name}"}
+                if (turn + extra) % 360:
+                    entry["y"] = (turn + extra) % 360
+                variants[f"facing={facing},half={half},hinge={hinge},open={str(opened).lower()}"] = entry
+                write(f"{A}/models/block/gray_{name}.json", {
+                    "parent": f"minecraft:block/{name}",
+                    "textures": {"top": f"{M}:block/gray_door_top", "bottom": f"{M}:block/gray_door_bottom"}})
+write(f"{A}/blockstates/gray_door.json", {"variants": variants})
+write(f"{A}/models/item/gray_door.json", {"parent": "minecraft:item/generated",
+                                          "textures": {"layer0": f"{M}:item/gray_door"}})
+write("src/main/resources/data/minecraft/tags/blocks/wooden_doors.json", {"values": [f"{M}:gray_door"]})
+write(f"{D}/loot_tables/blocks/gray_door.json", {"type": "minecraft:block", "pools": [{
+    "rolls": 1, "entries": [{"type": "minecraft:item", "name": f"{M}:gray_door"}],
+    "conditions": [{"condition": "minecraft:block_state_property", "block": f"{M}:gray_door",
+                    "properties": {"half": "lower"}}]}]})
+
 # ---------- Gegenstaende ----------
 weapons = ["black_longsword", "bone_dagger", "worm_hook"]
 armor = [f"{p}_{t}" for p in ("black", "suit") for t in ("helmet", "chestplate", "leggings", "boots")]
@@ -82,6 +106,7 @@ de = {
     "entity.sandwelt.desert_soldier": "Wüsten-Soldat", "entity.sandwelt.desert_nomad": "Wüsten-Nomade",
     "entity.sandwelt.sandworm": "Riesen-Sandwurm",
     "item.sandwelt.worm_hook": "Wurmhaken",
+    "block.sandwelt.gray_door": "Graue Tür",
     "message.sandwelt.worm_tamed": "Der Sandwurm gehorcht dir jetzt!",
     "message.sandwelt.worm_resists": "Der Sandwurm wehrt sich...",
     "message.sandwelt.need_sand": "Der Sand-Klopfer muss auf Sand stehen.",
@@ -144,6 +169,13 @@ density = {"type": "minecraft:add",
                          "argument2": {"type": "minecraft:range_choice", "input": noise("massif"),
                                        "min_inclusive": 0.35, "max_exclusive": 10.0,
                                        "when_in_range": 0.7, "when_out_of_range": 0.0}}}
+
+# Unter Stadt und Erntemaschinen wird das Gelaende eben (Oberkante y=92)
+flat = {"type": "minecraft:y_clamped_gradient", "from_y": 43, "to_y": 143, "from_value": 1.0, "to_value": -1.0}
+density = {"type": "minecraft:add", "argument1": density, "argument2": {
+    "type": "minecraft:mul", "argument1": {"type": f"{M}:city_mask"},
+    "argument2": {"type": "minecraft:add", "argument1": flat,
+                  "argument2": {"type": "minecraft:mul", "argument1": -1.0, "argument2": density}}}}
 
 router = {k: 0.0 for k in ["barrier", "fluid_level_floodedness", "fluid_level_spread", "lava",
                            "temperature", "vegetation", "continents", "erosion", "depth", "ridges",

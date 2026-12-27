@@ -1,0 +1,59 @@
+name: Mod bauen
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dateien einsortieren
+        run: |
+          fehlt=0
+          sortiere() {
+            ziel="$1"; shift
+            mkdir -p "$ziel"
+            for datei in "$@"; do
+              if [ "$ziel" != "." ] && [ -f "$datei" ]; then mv "$datei" "$ziel/"; fi
+              if [ ! -f "$ziel/$datei" ]; then echo "::error::Datei fehlt: $datei"; fehlt=1; fi
+            done
+          }
+          J=src/main/java/de/sandwelt
+          sortiere . build.gradle settings.gradle gradle.properties
+          sortiere $J SandWelt.java ModArmor.java ThumperBlock.java EnergyDustItem.java StarCompassItem.java CommonEvents.java
+          sortiere $J/entity DesertSoldier.java DesertNomad.java Sandworm.java
+          sortiere $J/client ClientSetup.java SandwormModel.java SandwormRenderer.java SecondMoon.java
+          sortiere tools generate_textures.py generate_data.py
+          sortiere src/main/resources pack.mcmeta
+          sortiere src/main/resources/META-INF mods.toml
+          exit $fehlt
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Texturen erzeugen
+        run: python tools/generate_textures.py
+
+      - name: Daten erzeugen
+        run: python tools/generate_data.py
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+
+      - name: Mod bauen
+        run: gradle build --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sandwelt-mod
+          path: build/libs/*.jar

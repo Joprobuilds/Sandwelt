@@ -13,7 +13,7 @@ import net.minecraft.util.Mth;
 public class SandwormModel extends HierarchicalModel<Sandworm> {
     public static final ModelLayerLocation LAYER =
             new ModelLayerLocation(new ResourceLocation(SandWelt.ID, "sandworm"), "main");
-    private static final int SEGMENTS = 12;
+    private static final int SEGMENTS = 20;
     private final ModelPart root;
 
     public SandwormModel(ModelPart root) {
@@ -39,8 +39,8 @@ public class SandwormModel extends HierarchicalModel<Sandworm> {
         for (int i = 0; i < SEGMENTS; i++) {
             root.addOrReplaceChild("segment" + i,
                     CubeListBuilder.create().texOffs(0, 56)
-                            .addBox(-16, -16, -8, 32, 32, 16, new CubeDeformation(2f - i * 0.55f)),
-                    PartPose.offset(0, 8 - (2f - i * 0.55f), -4 + i * 15));
+                            .addBox(-16, -16, -8, 32, 32, 16, new CubeDeformation(2f - i * 0.36f)),
+                    PartPose.offset(0, 8 - (2f - i * 0.36f), -4 + i * 14));
         }
         return LayerDefinition.create(mesh, 128, 128);
     }
@@ -54,7 +54,7 @@ public class SandwormModel extends HierarchicalModel<Sandworm> {
     public void setupAnim(Sandworm entity, float limbSwing, float limbSwingAmount,
                           float ageInTicks, float headYaw, float headPitch) {
         for (int i = 0; i < SEGMENTS; i++) {
-            root.getChild("segment" + i).x = Mth.sin(ageInTicks * 0.15f - i * 0.9f) * (2f + i * 0.7f);
+            root.getChild("segment" + i).x = Mth.sin(ageInTicks * 0.15f - i * 0.9f) * (2f + i * 0.5f);
         }
     }
 }

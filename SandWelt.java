@@ -3,6 +3,7 @@ package de.sandwelt;
 import de.sandwelt.entity.DesertNomad;
 import de.sandwelt.entity.DesertSoldier;
 import de.sandwelt.entity.Sandworm;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.core.registries.Registries;
 import com.mojang.serialization.Codec;
 import net.minecraft.world.level.block.DoorBlock;
@@ -68,6 +69,19 @@ public class SandWelt {
                     BlockSetType.SPRUCE));
     public static final RegistryObject<Item> GRAY_DOOR_ITEM = ITEMS.register("gray_door",
             () -> new DoubleHighBlockItem(GRAY_DOOR.get(), new Item.Properties()));
+
+    public static final RegistryObject<Block> SAND_CONCRETE_STAIRS = block("sand_concrete_stairs",
+            () -> new StairBlock(() -> SAND_CONCRETE.get().defaultBlockState(), stone()));
+    public static final RegistryObject<Block> PALACE_STONE_STAIRS = block("palace_stone_stairs",
+            () -> new StairBlock(() -> PALACE_STONE.get().defaultBlockState(), stone()));
+
+    public static final RegistryObject<EntityType<CommonEvents.Ornithopter>> ORNITHOPTER = ENTITIES.register("ornithopter",
+            () -> EntityType.Builder.of(CommonEvents.Ornithopter::new, MobCategory.MISC).sized(3f, 1.8f)
+                    .clientTrackingRange(10).build("ornithopter"));
+    public static final RegistryObject<Item> HAND_CANNON = ITEMS.register("hand_cannon",
+            () -> new DesertSoldier.HandCannon(new Item.Properties().durability(200)));
+    public static final RegistryObject<Item> ORNITHOPTER_EGG = ITEMS.register("ornithopter_spawn_egg",
+            () -> new ForgeSpawnEggItem(ORNITHOPTER, 0x34363c, 0xc8a870, new Item.Properties()));
 
     public static final DeferredRegister<Codec<? extends DensityFunction>> DENSITY =
             DeferredRegister.create(Registries.DENSITY_FUNCTION_TYPE, ID);

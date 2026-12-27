@@ -51,13 +51,13 @@ write(f"{D}/loot_tables/blocks/gray_door.json", {"type": "minecraft:block", "poo
                     "properties": {"half": "lower"}}]}]})
 
 # ---------- Gegenstaende ----------
-weapons = ["black_longsword", "bone_dagger", "worm_hook"]
+weapons = ["black_longsword", "bone_dagger", "worm_hook", "hand_cannon"]
 armor = [f"{p}_{t}" for p in ("black", "suit") for t in ("helmet", "chestplate", "leggings", "boots")]
 for i in weapons + armor + ["worm_tooth", "energy_dust", "star_compass"]:
     write(f"{A}/models/item/{i}.json", {
         "parent": "minecraft:item/handheld" if i in weapons else "minecraft:item/generated",
         "textures": {"layer0": f"{M}:item/{i}"}})
-for m in ["desert_soldier", "desert_nomad", "sandworm"]:
+for m in ["desert_soldier", "desert_nomad", "sandworm", "ornithopter"]:
     write(f"{A}/models/item/{m}_spawn_egg.json", {"parent": "minecraft:item/template_spawn_egg"})
 
 
@@ -88,6 +88,42 @@ recipe("sand_concrete", ["SS", "SS"], {"S": "minecraft:sandstone"}, 4)
 recipe("palace_stone", ["SS", "SS"], {"S": f"{M}:sand_concrete"}, 4)
 recipe("dark_metal", ["II", "II"], {"I": "minecraft:iron_nugget"}, 4)
 
+recipe("black_longsword", ["N", "I", "S"],
+       {"N": "minecraft:netherite_ingot", "I": "minecraft:iron_ingot", "S": "minecraft:stick"})
+recipe("gray_door", ["NN", "NN", "NN"], {"N": "minecraft:iron_nugget"}, 3)
+
+# ---------- Stufen ----------
+for base in ["sand_concrete", "palace_stone"]:
+    name = f"{base}_stairs"
+    textures = {"bottom": f"{M}:block/{base}", "top": f"{M}:block/{base}", "side": f"{M}:block/{base}"}
+    for suffix, parent in [("", "stairs"), ("_inner", "inner_stairs"), ("_outer", "outer_stairs")]:
+        write(f"{A}/models/block/{name}{suffix}.json", {"parent": f"minecraft:block/{parent}", "textures": textures})
+    states = {}
+    for facing, rot in [("east", 0), ("south", 90), ("west", 180), ("north", 270)]:
+        for half in ["bottom", "top"]:
+            for shape in ["straight", "inner_left", "inner_right", "outer_left", "outer_right"]:
+                suffix = "" if shape == "straight" else "_" + shape.split("_")[0]
+                turn = rot
+                if half == "bottom" and shape.endswith("left"):
+                    turn -= 90
+                if half == "top" and shape.endswith("right"):
+                    turn += 90
+                turn %= 360
+                entry = {"model": f"{M}:block/{name}{suffix}"}
+                if half == "top":
+                    entry["x"] = 180
+                if turn:
+                    entry["y"] = turn
+                if turn or half == "top":
+                    entry["uvlock"] = True
+                states[f"facing={facing},half={half},shape={shape}"] = entry
+    write(f"{A}/blockstates/{name}.json", {"variants": states})
+    write(f"{A}/models/item/{name}.json", {"parent": f"{M}:block/{name}"})
+    write(f"{D}/loot_tables/blocks/{name}.json", {"type": "minecraft:block", "pools": [{
+        "rolls": 1, "entries": [{"type": "minecraft:item", "name": f"{M}:{name}"}],
+        "conditions": [{"condition": "minecraft:survives_explosion"}]}]})
+    recipe(name, ["S  ", "SS ", "SSS"], {"S": f"{M}:{base}"}, 4)
+
 # ---------- Sprache ----------
 de = {
     "itemGroup.sandwelt": "Sandwelt",
@@ -106,6 +142,11 @@ de = {
     "entity.sandwelt.desert_soldier": "Wüsten-Soldat", "entity.sandwelt.desert_nomad": "Wüsten-Nomade",
     "entity.sandwelt.sandworm": "Riesen-Sandwurm",
     "item.sandwelt.worm_hook": "Wurmhaken",
+    "block.sandwelt.sand_concrete_stairs": "Sandbetonstufen",
+    "block.sandwelt.palace_stone_stairs": "Palaststeinstufen",
+    "item.sandwelt.hand_cannon": "Wüstenkanone",
+    "entity.sandwelt.ornithopter": "Libellen-Fluggerät",
+    "item.sandwelt.ornithopter_spawn_egg": "Fluggerät Spawn-Ei",
     "block.sandwelt.gray_door": "Graue Tür",
     "message.sandwelt.worm_tamed": "Der Sandwurm gehorcht dir jetzt!",
     "message.sandwelt.worm_resists": "Der Sandwurm wehrt sich...",

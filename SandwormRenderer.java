@@ -18,7 +18,7 @@ public class SandwormRenderer extends MobRenderer<Sandworm, SandwormModel> {
     @Override
     protected void scale(Sandworm entity, PoseStack pose, float partialTick) {
         float size = entity.getWormSize();
-        this.shadowRadius = 2.5f * size;
+        this.shadowRadius = Math.min(8f, 2.5f * size);
         pose.scale(1.5f * size, 1.5f * size, 1.5f * size);
         // Beim Auftauchen von unten aus dem Sand heben
         float progress = entity.getEmergeProgress(partialTick);

@@ -53,9 +53,14 @@ public class Sandworm extends Monster {
     private UUID owner;
     private int suckTicks;
     // Zusaetzliche feste Teile: {Abstand nach vorne, Breite, Hoehe}
-    private static final float[][] SHAPE = {
-            {1.6f, 2.0f, 3.7f}, {-2.6f, 2.9f, 3.0f}, {-4.7f, 2.8f, 2.8f}, {-6.8f, 2.7f, 2.7f},
-            {-8.9f, 2.5f, 2.6f}, {-11.0f, 2.4f, 2.4f}, {-13.0f, 2.2f, 2.3f}, {-15.0f, 2.0f, 2.1f}};
+    private static final float[][] SHAPE = new float[11][];
+
+    static {
+        SHAPE[0] = new float[]{0.9f, 3.4f, 3.75f}; // Kopf
+        for (int k = 0; k < 10; k++) {
+            SHAPE[k + 1] = new float[]{-2.6f - k * 2.4f, 3.0f - k * 0.13f, 3.1f - k * 0.13f};
+        }
+    }
     private final WormPart[] parts;
 
     public Sandworm(EntityType<? extends Sandworm> type, Level level) {
@@ -165,13 +170,14 @@ public class Sandworm extends Monster {
         refreshDimensions();
         setMaxUpStep(Math.max(1f, 2f * size));
         getAttribute(Attributes.MAX_HEALTH).setBaseValue(Math.min(1024, 500 * size));
-        getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(12 * size);
+        getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(Math.min(30, 8 * size));
         getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.38);
     }
 
     @Override
     public EntityDimensions getDimensions(Pose pose) {
-        return super.getDimensions(pose).scale(getWormSize(), getWormSize() * 1.07f);
+        float s = Math.min(3f, getWormSize()); // Wegfindung bleibt fluessig, die Teile sind voll gross
+        return super.getDimensions(pose).scale(s, s * 1.07f);
     }
 
     @Override
@@ -182,7 +188,7 @@ public class Sandworm extends Monster {
 
     @Override
     public AABB getBoundingBoxForCulling() {
-        return getBoundingBox().inflate(18 * getWormSize());
+        return getBoundingBox().inflate(30 * getWormSize());
     }
 
     @Override
@@ -191,9 +197,9 @@ public class Sandworm extends Monster {
         SpawnGroupData result = super.finalizeSpawn(level, difficulty, reason, data, tag);
         float roll = random.nextFloat();
         float size;
-        if (roll < 0.55f) size = 0.6f + random.nextFloat() * 0.6f;       // klein bis normal
-        else if (roll < 0.85f) size = 1.3f + random.nextFloat() * 0.6f;  // gross
-        else size = 2.4f + random.nextFloat() * 0.6f;                    // gigantisch
+        if (roll < 0.55f) size = 1.4f + random.nextFloat() * 0.6f;       // gross
+        else if (roll < 0.85f) size = 2.4f + random.nextFloat() * 0.8f;  // riesig
+        else size = 4.0f + random.nextFloat() * 0.8f;                    // gigantisch
         applySize(size);
         setHealth(getMaxHealth());
         entityData.set(EMERGE, EMERGE_TIME);
@@ -249,6 +255,7 @@ public class Sandworm extends Monster {
         super.tick();
         moveParts();
         carry();
+        if (level().isClientSide && !isEmerging() && tickCount % 2 == 0) dust();
         if (!(level() instanceof ServerLevel server)) return;
         float size = getWormSize();
 
@@ -264,7 +271,7 @@ public class Sandworm extends Monster {
         if (tickCount % (isVehicle() ? 10 : 20) == 0) {
             for (LivingEntity other : server.getEntitiesOfClass(LivingEntity.class,
                     getBoundingBox().inflate(1.0), this::canEat)) {
-                other.hurt(damageSources().mobAttack(this), 6f * size);
+                other.hurt(damageSources().mobAttack(this), Math.min(16f, 5f * size));
             }
         }
 
@@ -275,7 +282,19 @@ public class Sandworm extends Monster {
         }
         if (suckTicks > 0) {
             suckTicks--;
-            suck(server, size);
+            suck(server, Math.min(3f, size));
+        }
+    }
+
+    private void dust() {
+        for (WormPart part : parts) {
+            for (int i = 0; i < 3; i++) {
+                double w = part.getBbWidth() * 1.3;
+                level().addParticle(new BlockParticleOption(ParticleTypes.FALLING_DUST, Blocks.SAND.defaultBlockState()),
+                        part.getX() + (random.nextDouble() - 0.5) * w,
+                        part.getY() + random.nextDouble() * part.getBbHeight() * 0.5,
+                        part.getZ() + (random.nextDouble() - 0.5) * w, 0, 0, 0);
+            }
         }
     }
 
@@ -292,7 +311,7 @@ public class Sandworm extends Monster {
             other.setDeltaMovement(other.getDeltaMovement().scale(0.8).add(pull.normalize().scale(0.18)));
             other.hurtMarked = true;
             if (distance < 2.5 * size && suckTicks % 10 == 0) {
-                other.hurt(damageSources().mobAttack(this), 4f * size);
+                other.hurt(damageSources().mobAttack(this), Math.min(10f, 3f * size));
             }
         }
     }
@@ -341,7 +360,7 @@ public class Sandworm extends Monster {
 
     @Override
     public double getPassengersRidingOffset() {
-        return getBbHeight() * 0.95;
+        return getWormSize() * 3.6;
     }
 
     @Override

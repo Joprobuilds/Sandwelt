@@ -52,7 +52,8 @@ public class ThumperBlock extends Block {
     public void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
         int age = state.getValue(AGE);
         if (age == 0) return;
-        level.playSound(null, pos, SoundEvents.ANVIL_LAND, SoundSource.BLOCKS, 2f, 0.5f);
+        level.playSound(null, pos, SoundEvents.WARDEN_HEARTBEAT, SoundSource.BLOCKS, 4f, 0.8f);
+        level.playSound(null, pos, SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.6f, 0.5f);
         if (age < 10) {
             level.setBlock(pos, state.setValue(AGE, age + 1), 3);
             level.scheduleTick(pos, this, 20);

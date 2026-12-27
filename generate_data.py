@@ -108,15 +108,11 @@ write(f"{D}/worldgen/biome/desert_planet.json", {
                 "water_color": 0x3F76E4, "water_fog_color": 0x050533},
     "spawners": {
         "monster": [],
-        "creature": [{"type": f"{M}:desert_nomad", "weight": 8, "minCount": 2, "maxCount": 3}]},
-    "spawn_costs": {}, "carvers": {}, "features": [[], [], [], [], [f"{M}:harvester"]]})
+        "creature": []},
+    "spawn_costs": {}, "carvers": {}, "features": [[], [], [], [], [f"{M}:buildings"]]})
 
-write(f"{D}/worldgen/configured_feature/harvester.json", {"type": f"{M}:harvester", "config": {}})
-write(f"{D}/worldgen/placed_feature/harvester.json", {"feature": f"{M}:harvester", "placement": [
-    {"type": "minecraft:rarity_filter", "chance": 70},
-    {"type": "minecraft:in_square"},
-    {"type": "minecraft:heightmap", "heightmap": "WORLD_SURFACE_WG"},
-    {"type": "minecraft:biome"}]})
+write(f"{D}/worldgen/configured_feature/buildings.json", {"type": f"{M}:buildings", "config": {}})
+write(f"{D}/worldgen/placed_feature/buildings.json", {"feature": f"{M}:buildings", "placement": []})
 write(f"{D}/loot_tables/chests/harvester.json", {"type": "minecraft:chest", "pools": [
     {"rolls": {"min": 3, "max": 6}, "entries": [
         {"type": "minecraft:item", "name": f"{M}:energy_dust", "weight": 5, "functions": [

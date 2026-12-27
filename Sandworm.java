@@ -54,7 +54,8 @@ public class Sandworm extends Monster {
     private int suckTicks;
     // Zusaetzliche feste Teile: {Abstand nach vorne, Breite, Hoehe}
     private static final float[][] SHAPE = {
-            {1.6f, 2.0f, 3.7f}, {-2.6f, 2.8f, 2.9f}, {-4.1f, 2.5f, 2.7f}, {-5.6f, 2.2f, 2.4f}};
+            {1.6f, 2.0f, 3.7f}, {-2.6f, 2.9f, 3.0f}, {-4.7f, 2.8f, 2.8f}, {-6.8f, 2.7f, 2.7f},
+            {-8.9f, 2.5f, 2.6f}, {-11.0f, 2.4f, 2.4f}, {-13.0f, 2.2f, 2.3f}, {-15.0f, 2.0f, 2.1f}};
     private final WormPart[] parts;
 
     public Sandworm(EntityType<? extends Sandworm> type, Level level) {
@@ -180,7 +181,7 @@ public class Sandworm extends Monster {
 
     @Override
     public AABB getBoundingBoxForCulling() {
-        return getBoundingBox().inflate(7 * getWormSize());
+        return getBoundingBox().inflate(18 * getWormSize());
     }
 
     @Override

@@ -48,8 +48,8 @@ public class SandWelt {
     public static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, ID);
 
     public static final DeferredRegister<Feature<?>> FEATURES = DeferredRegister.create(ForgeRegistries.FEATURES, ID);
-    public static final RegistryObject<Feature<NoneFeatureConfiguration>> HARVESTER =
-            FEATURES.register("harvester", CommonEvents.HarvesterFeature::new);
+    public static final RegistryObject<Feature<NoneFeatureConfiguration>> BUILDINGS =
+            FEATURES.register("buildings", CommonEvents.WorldFeature::new);
 
     // Bloecke
     public static final RegistryObject<Block> SAND_CONCRETE = block("sand_concrete", () -> new Block(stone()));

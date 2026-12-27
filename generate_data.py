@@ -1,0 +1,153 @@
+"""Erzeugt alle JSON-Dateien: Modelle, Rezepte, Sprache, Dimension."""
+import json, os
+
+M = "sandwelt"
+A = f"src/main/resources/assets/{M}"
+D = f"src/main/resources/data/{M}"
+
+
+def write(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(obj, f, indent=2, ensure_ascii=False)
+
+
+# ---------- Bloecke ----------
+for b in ["sand_concrete", "palace_stone", "dark_metal", "thumper"]:
+    if b == "thumper":
+        model = {"parent": "minecraft:block/cube_top",
+                 "textures": {"side": f"{M}:block/thumper_side", "top": f"{M}:block/thumper_top"}}
+    else:
+        model = {"parent": "minecraft:block/cube_all", "textures": {"all": f"{M}:block/{b}"}}
+    write(f"{A}/models/block/{b}.json", model)
+    write(f"{A}/blockstates/{b}.json", {"variants": {"": {"model": f"{M}:block/{b}"}}})
+    write(f"{A}/models/item/{b}.json", {"parent": f"{M}:block/{b}"})
+    write(f"{D}/loot_tables/blocks/{b}.json", {"type": "minecraft:block", "pools": [{
+        "rolls": 1, "entries": [{"type": "minecraft:item", "name": f"{M}:{b}"}],
+        "conditions": [{"condition": "minecraft:survives_explosion"}]}]})
+
+# ---------- Gegenstaende ----------
+weapons = ["black_longsword", "bone_dagger"]
+armor = [f"{p}_{t}" for p in ("black", "suit") for t in ("helmet", "chestplate", "leggings", "boots")]
+for i in weapons + armor + ["worm_tooth", "energy_dust", "star_compass"]:
+    write(f"{A}/models/item/{i}.json", {
+        "parent": "minecraft:item/handheld" if i in weapons else "minecraft:item/generated",
+        "textures": {"layer0": f"{M}:item/{i}"}})
+for m in ["desert_soldier", "desert_nomad", "sandworm"]:
+    write(f"{A}/models/item/{m}_spawn_egg.json", {"parent": "minecraft:item/template_spawn_egg"})
+
+
+# ---------- Rezepte ----------
+def recipe(result, pattern, key, count=1):
+    write(f"{D}/recipes/{result}.json", {
+        "type": "minecraft:crafting_shaped", "pattern": pattern,
+        "key": {k: {"item": v} for k, v in key.items()},
+        "result": {"item": f"{M}:{result}", "count": count}})
+
+
+suit_key = {"L": "minecraft:leather", "I": "minecraft:iron_ingot", "G": "minecraft:glass_pane"}
+recipe("suit_helmet", ["LIL", "LGL"], suit_key)
+recipe("suit_chestplate", ["L L", "ILI", "LIL"], {k: suit_key[k] for k in "LI"})
+recipe("suit_leggings", ["LIL", "I I", "L L"], {k: suit_key[k] for k in "LI"})
+recipe("suit_boots", ["I I", "L L"], {k: suit_key[k] for k in "LI"})
+recipe("bone_dagger", ["T", "T", "S"], {"T": f"{M}:worm_tooth", "S": "minecraft:stick"})
+recipe("thumper", [" I ", "IRI", "III"], {"I": "minecraft:iron_ingot", "R": "minecraft:redstone"})
+recipe("star_compass", [" S ", "SCS", " S "], {"S": "minecraft:sand", "C": "minecraft:compass"})
+recipe("sand_concrete", ["SS", "SS"], {"S": "minecraft:sandstone"}, 4)
+recipe("palace_stone", ["SS", "SS"], {"S": f"{M}:sand_concrete"}, 4)
+recipe("dark_metal", ["II", "II"], {"I": "minecraft:iron_nugget"}, 4)
+
+# ---------- Sprache ----------
+de = {
+    "itemGroup.sandwelt": "Sandwelt",
+    "block.sandwelt.sand_concrete": "Sandbeton", "block.sandwelt.palace_stone": "Palaststein",
+    "block.sandwelt.dark_metal": "Dunkles Metall", "block.sandwelt.thumper": "Sand-Klopfer",
+    "item.sandwelt.black_longsword": "Schwarzes Langschwert", "item.sandwelt.bone_dagger": "Knochendolch",
+    "item.sandwelt.worm_tooth": "Sandwurm-Zahn", "item.sandwelt.energy_dust": "Kristallstaub",
+    "item.sandwelt.star_compass": "Sternenkompass",
+    "item.sandwelt.black_helmet": "Schwarzer Plattenhelm", "item.sandwelt.black_chestplate": "Schwarzer Brustpanzer",
+    "item.sandwelt.black_leggings": "Schwarze Beinplatten", "item.sandwelt.black_boots": "Schwarze Plattenstiefel",
+    "item.sandwelt.suit_helmet": "Atemmaske", "item.sandwelt.suit_chestplate": "Überlebensanzug (Oberteil)",
+    "item.sandwelt.suit_leggings": "Überlebensanzug (Hose)", "item.sandwelt.suit_boots": "Wüstenstiefel",
+    "item.sandwelt.desert_soldier_spawn_egg": "Wüsten-Soldat Spawn-Ei",
+    "item.sandwelt.desert_nomad_spawn_egg": "Wüsten-Nomade Spawn-Ei",
+    "item.sandwelt.sandworm_spawn_egg": "Sandwurm Spawn-Ei",
+    "entity.sandwelt.desert_soldier": "Wüsten-Soldat", "entity.sandwelt.desert_nomad": "Wüsten-Nomade",
+    "entity.sandwelt.sandworm": "Riesen-Sandwurm",
+    "message.sandwelt.need_sand": "Der Sand-Klopfer muss auf Sand stehen.",
+}
+write(f"{A}/lang/de_de.json", de)
+write(f"{A}/lang/en_us.json", de)
+
+# ---------- Dimension ----------
+write(f"{D}/dimension_type/desert_planet.json", {
+    "ultrawarm": False, "natural": True, "piglin_safe": False, "respawn_anchor_works": False,
+    "bed_works": True, "has_raids": False, "has_skylight": True, "has_ceiling": False,
+    "coordinate_scale": 1.0, "ambient_light": 0.0, "logical_height": 384, "min_y": -64, "height": 384,
+    "infiniburn": "#minecraft:infiniburn_overworld", "effects": "minecraft:overworld",
+    "monster_spawn_light_level": 0, "monster_spawn_block_light_limit": 0})
+
+write(f"{D}/dimension/desert_planet.json", {
+    "type": f"{M}:desert_planet",
+    "generator": {"type": "minecraft:noise", "settings": f"{M}:desert_planet",
+                  "biome_source": {"type": "minecraft:fixed", "biome": f"{M}:desert_planet"}}})
+
+write(f"{D}/worldgen/biome/desert_planet.json", {
+    "has_precipitation": False, "temperature": 2.0, "downfall": 0.0,
+    "effects": {"sky_color": 0xE8862E, "fog_color": 0xE3A865,
+                "water_color": 0x3F76E4, "water_fog_color": 0x050533},
+    "spawners": {
+        "monster": [{"type": f"{M}:desert_soldier", "weight": 20, "minCount": 1, "maxCount": 3}],
+        "creature": [{"type": f"{M}:desert_nomad", "weight": 8, "minCount": 2, "maxCount": 3}]},
+    "spawn_costs": {}, "carvers": {}, "features": []})
+
+write(f"{D}/worldgen/noise/dunes.json", {"firstOctave": -6, "amplitudes": [1.0, 0.4]})
+write(f"{D}/worldgen/noise/massif.json", {"firstOctave": -7, "amplitudes": [1.0, 0.5]})
+
+
+def noise(name):
+    return {"type": "minecraft:noise", "noise": f"{M}:{name}", "xz_scale": 1.0, "y_scale": 0.0}
+
+
+def block(name, state):
+    return {"type": "minecraft:block", "result_state": state}
+
+
+def when(condition, rule):
+    return {"type": "minecraft:condition", "if_true": condition, "then_run": rule}
+
+
+density = {"type": "minecraft:add",
+           "argument1": {"type": "minecraft:y_clamped_gradient",
+                         "from_y": 40, "to_y": 140, "from_value": 1.0, "to_value": -1.0},
+           "argument2": {"type": "minecraft:add",
+                         "argument1": {"type": "minecraft:mul", "argument1": 0.35, "argument2": noise("dunes")},
+                         "argument2": {"type": "minecraft:range_choice", "input": noise("massif"),
+                                       "min_inclusive": 0.35, "max_exclusive": 10.0,
+                                       "when_in_range": 0.7, "when_out_of_range": 0.0}}}
+
+router = {k: 0.0 for k in ["barrier", "fluid_level_floodedness", "fluid_level_spread", "lava",
+                           "temperature", "vegetation", "continents", "erosion", "depth", "ridges",
+                           "vein_toggle", "vein_ridged", "vein_gap"]}
+router["initial_density_without_jaggedness"] = density
+router["final_density"] = {"type": "minecraft:interpolated", "argument": density}
+
+write(f"{D}/worldgen/noise_settings/desert_planet.json", {
+    "sea_level": -64, "disable_mob_generation": False, "aquifers_enabled": False,
+    "ore_veins_enabled": False, "legacy_random_source": False,
+    "default_block": {"Name": "minecraft:sandstone"},
+    "default_fluid": {"Name": "minecraft:air"},
+    "noise": {"min_y": -64, "height": 384, "size_horizontal": 1, "size_vertical": 2},
+    "noise_router": router, "spawn_target": [],
+    "surface_rule": {"type": "minecraft:sequence", "sequence": [
+        when({"type": "minecraft:vertical_gradient", "random_name": "minecraft:bedrock_floor",
+              "true_at_and_below": {"above_bottom": 0}, "false_at_and_above": {"above_bottom": 5}},
+             block("b", {"Name": "minecraft:bedrock"})),
+        when({"type": "minecraft:noise_threshold", "noise": f"{M}:massif",
+              "min_threshold": 0.35, "max_threshold": 10.0},
+             block("r", {"Name": "minecraft:red_sandstone"})),
+        when({"type": "minecraft:stone_depth", "offset": 3, "add_surface_depth": False,
+              "secondary_depth_range": 0, "surface_type": "floor"},
+             block("s", {"Name": "minecraft:sand"})),
+    ]}})
+print("Daten erzeugt")

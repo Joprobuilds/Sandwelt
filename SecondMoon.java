@@ -4,6 +4,9 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.*;
 import com.mojang.math.Axis;
 import de.sandwelt.SandWelt;
+import de.sandwelt.CommonEvents;
+import net.minecraftforge.client.event.RenderHandEvent;
+import net.minecraftforge.client.event.RenderPlayerEvent;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.FogRenderer;
@@ -55,6 +58,20 @@ public class SecondMoon {
         RenderSystem.disableBlend();
         RenderSystem.depthMask(true);
         stack.popPose();
+    }
+
+    // Im Gleiter ist der Pilot unsichtbar
+    @SubscribeEvent
+    public static void hidePilot(RenderPlayerEvent.Pre event) {
+        if (event.getEntity().getVehicle() instanceof CommonEvents.Ornithopter) event.setCanceled(true);
+    }
+
+    @SubscribeEvent
+    public static void hideHands(RenderHandEvent event) {
+        if (Minecraft.getInstance().player != null
+                && Minecraft.getInstance().player.getVehicle() instanceof CommonEvents.Ornithopter) {
+            event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent

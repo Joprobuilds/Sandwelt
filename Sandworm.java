@@ -287,6 +287,18 @@ public class Sandworm extends Monster {
     }
 
     private void dust() {
+        if (getControllingPassenger() instanceof Player rider) {
+            // Sandschleier rund um den Reiter
+            Vec3 look = Vec3.directionFromRotation(0f, getYRot());
+            for (int i = 0; i < 24; i++) {
+                double ahead = 1.5 + random.nextDouble() * 7;
+                double side = (random.nextDouble() - 0.5) * 12;
+                level().addParticle(new BlockParticleOption(ParticleTypes.FALLING_DUST, Blocks.SAND.defaultBlockState()),
+                        rider.getX() + look.x * ahead - look.z * side,
+                        rider.getY() - 1.5 + random.nextDouble() * 3.5,
+                        rider.getZ() + look.z * ahead + look.x * side, 0, 0, 0);
+            }
+        }
         for (WormPart part : parts) {
             for (int i = 0; i < 3; i++) {
                 double w = part.getBbWidth() * 1.3;

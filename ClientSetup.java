@@ -1,6 +1,8 @@
 package de.sandwelt.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.MultiBufferSource;
 import de.sandwelt.CommonEvents;
 import de.sandwelt.SandWelt;
 import net.minecraft.client.model.HierarchicalModel;
@@ -104,12 +106,16 @@ public class ClientSetup {
                 .texOffs(56, 48).addBox(-6, 12, 30, 12, 1, 4)     // Hoehenleitwerk
                 .texOffs(90, 34).addBox(-10, 10, 0, 4, 4, 8)      // Triebwerke
                 .texOffs(90, 34).addBox(6, 10, 0, 4, 4, 8)
-                .texOffs(0, 62).addBox(-8, 22, -12, 2, 2, 26)     // Kufen
-                .texOffs(0, 62).addBox(6, 22, -12, 2, 2, 26)
-                .texOffs(60, 62).addBox(-7, 19, -6, 1, 4, 1)      // Streben
-                .texOffs(60, 62).addBox(6, 19, -6, 1, 4, 1)
-                .texOffs(60, 62).addBox(-7, 19, 8, 1, 4, 1)
-                .texOffs(60, 62).addBox(6, 19, 8, 1, 4, 1), PartPose.ZERO);
+                .texOffs(60, 62).addBox(-9, 18, -9, 2, 5, 2)     // vier Landebeine
+                .texOffs(60, 62).addBox(7, 18, -9, 2, 5, 2)
+                .texOffs(60, 62).addBox(-9, 18, 9, 2, 5, 2)
+                .texOffs(60, 62).addBox(7, 18, 9, 2, 5, 2)
+                .texOffs(0, 62).addBox(-10.5f, 23, -10.5f, 5, 1, 5) // Fussplatten
+                .texOffs(0, 62).addBox(5.5f, 23, -10.5f, 5, 1, 5)
+                .texOffs(0, 62).addBox(-10.5f, 23, 7.5f, 5, 1, 5)
+                .texOffs(0, 62).addBox(5.5f, 23, 7.5f, 5, 1, 5)
+                .texOffs(0, 80).addBox(-9, 17, -9, 18, 1, 2)     // Querstreben
+                .texOffs(0, 80).addBox(-9, 17, 9, 18, 1, 2), PartPose.ZERO);
         // Schraege Glaskanzel
         root.addOrReplaceChild("canopy", CubeListBuilder.create().texOffs(64, 0).addBox(-5, 0, -12, 10, 7, 12),
                 PartPose.offsetAndRotation(0, 10, -6, 0.45f, 0, 0));
@@ -139,6 +145,11 @@ public class ClientSetup {
                 PartPose.offset(-10, -6, 0));
         root.addOrReplaceChild("left_arm", CubeListBuilder.create().texOffs(78, 0).mirror().addBox(0, -2, -3, 6, 20, 6),
                 PartPose.offset(10, -6, 0));
+        root.addOrReplaceChild("balloon", CubeListBuilder.create()
+                .texOffs(86, 28).addBox(-5, -52, 1, 10, 14, 10)
+                .texOffs(86, 54).addBox(-6, -50, 3, 12, 10, 6)
+                .texOffs(86, 72).addBox(-3, -50, 0, 6, 10, 12)
+                .texOffs(86, 96).addBox(-0.5f, -38, 5.5f, 1, 27, 1), PartPose.ZERO); // Schnur
         return LayerDefinition.create(mesh, 128, 128);
     }
 
@@ -179,7 +190,7 @@ public class ClientSetup {
         protected void scale(CommonEvents.Warlord entity, PoseStack pose, float partialTick) {
             pose.scale(1.3f, 1.3f, 1.3f);
             // Negative Werte heben an: leichtes Auf und Ab
-            pose.translate(0f, -0.3f + Mth.sin((entity.tickCount + partialTick) * 0.08f) * 0.08f, 0f);
+            pose.translate(0f, -0.9f + Mth.sin((entity.tickCount + partialTick) * 0.08f) * 0.08f, 0f);
         }
 
         @Override
@@ -218,12 +229,21 @@ public class ClientSetup {
                 new ResourceLocation(SandWelt.ID, "textures/entity/ornithopter.png");
 
         OrnithopterRenderer(EntityRendererProvider.Context context) {
-            super(context, new OrnithopterModel(context.bakeLayer(ORNITHOPTER)), 1.5f);
+            super(context, new OrnithopterModel(context.bakeLayer(ORNITHOPTER)), 5f);
         }
 
         @Override
         protected void scale(CommonEvents.Ornithopter entity, PoseStack pose, float partialTick) {
-            pose.scale(1.8f, 1.8f, 1.8f);
+            pose.scale(4f, 4f, 4f);
+        }
+
+        @Override
+        public void render(CommonEvents.Ornithopter entity, float yaw, float partialTick, PoseStack pose,
+                           MultiBufferSource buffers, int light) {
+            // Der Pilot sieht in der Ich-Ansicht freie Sicht
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.options.getCameraType().isFirstPerson() && mc.player != null && mc.player.getVehicle() == entity) return;
+            super.render(entity, yaw, partialTick, pose, buffers, light);
         }
 
         @Override

@@ -395,5 +395,8 @@ rect(img, 24, 35, 2, 22, (176, 140, 70), 6)             # goldene Knopfleiste
 for y in range(37, 56, 5):
     rect(img, 29, y, 2, 2, (215, 180, 90), 5)
 rect(img, 0, 119, 128, 2, (150, 40, 40), 5)
+rect(img, 86, 27, 42, 69, (240, 240, 244), 3)         # weisser Ballon
+rect(img, 96, 30, 3, 8, (255, 255, 255), 0)
+rect(img, 86, 96, 8, 30, (210, 210, 214), 3)          # Schnur
 save("entity/warlord.png", img)
 print("Texturen erzeugt")

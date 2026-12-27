@@ -76,13 +76,13 @@ public class SandWelt {
             () -> new StairBlock(() -> PALACE_STONE.get().defaultBlockState(), stone()));
 
     public static final RegistryObject<EntityType<CommonEvents.Ornithopter>> ORNITHOPTER = ENTITIES.register("ornithopter",
-            () -> EntityType.Builder.of(CommonEvents.Ornithopter::new, MobCategory.MISC).sized(3f, 1.8f)
+            () -> EntityType.Builder.of(CommonEvents.Ornithopter::new, MobCategory.MISC).sized(6f, 3.5f)
                     .clientTrackingRange(10).build("ornithopter"));
     public static final RegistryObject<Item> ORNITHOPTER_EGG = ITEMS.register("ornithopter_spawn_egg",
             () -> new ForgeSpawnEggItem(ORNITHOPTER, 0x34363c, 0xc8a870, new Item.Properties()));
 
     public static final RegistryObject<EntityType<CommonEvents.Warlord>> WARLORD = ENTITIES.register("warlord",
-            () -> EntityType.Builder.of(CommonEvents.Warlord::new, MobCategory.MONSTER).sized(1.5f, 3.6f)
+            () -> EntityType.Builder.of(CommonEvents.Warlord::new, MobCategory.MONSTER).sized(1.6f, 4.4f)
                     .clientTrackingRange(10).build("warlord"));
     public static final RegistryObject<Item> WARLORD_EGG = ITEMS.register("warlord_spawn_egg",
             () -> new ForgeSpawnEggItem(WARLORD, 0x17121a, 0xd9cfc3, new Item.Properties()));

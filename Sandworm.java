@@ -31,8 +31,11 @@ import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.entity.PartEntity;
 
 import javax.annotation.Nullable;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 public class Sandworm extends Monster {
@@ -49,12 +52,87 @@ public class Sandworm extends Monster {
             BossEvent.BossBarColor.YELLOW, BossEvent.BossBarOverlay.PROGRESS);
     private UUID owner;
     private int suckTicks;
+    // Zusaetzliche feste Teile: {Abstand nach vorne, Breite, Hoehe}
+    private static final float[][] SHAPE = {
+            {1.6f, 2.0f, 3.7f}, {-2.6f, 2.8f, 2.9f}, {-4.1f, 2.5f, 2.7f}, {-5.6f, 2.2f, 2.4f}};
+    private final WormPart[] parts;
 
     public Sandworm(EntityType<? extends Sandworm> type, Level level) {
         super(type, level);
         this.xpReward = 100;
         setMaxUpStep(2f);
         setPersistenceRequired();
+        parts = new WormPart[SHAPE.length];
+        for (int i = 0; i < parts.length; i++) parts[i] = new WormPart(this, i);
+        setId(getId());
+    }
+
+    // ---------- Fester Koerper ----------
+    @Override
+    public void setId(int id) {
+        super.setId(id);
+        if (parts == null) return;
+        for (int i = 0; i < parts.length; i++) parts[i].setId(id + (i + 1) * 1000000);
+    }
+
+    @Override
+    public boolean isMultipartEntity() {
+        return true;
+    }
+
+    @Override
+    public PartEntity<?>[] getParts() {
+        return parts;
+    }
+
+    @Override
+    public boolean canBeCollidedWith() {
+        return isAlive() && !isEmerging();
+    }
+
+    @Override
+    public boolean canCollideWith(Entity other) {
+        if (other instanceof WormPart part && part.getParent() == this) return false;
+        return super.canCollideWith(other);
+    }
+
+    private void moveParts() {
+        Vec3 forward = Vec3.directionFromRotation(0f, yBodyRot);
+        float size = getWormSize();
+        for (int i = 0; i < parts.length; i++) {
+            parts[i].refreshDimensions();
+            double offset = SHAPE[i][0] * size;
+            parts[i].setPos(getX() + forward.x * offset, getY(), getZ() + forward.z * offset);
+        }
+    }
+
+    /** Wer oben auf dem Wurm steht, wird mitgenommen. */
+    private void carry() {
+        Vec3 step = new Vec3(getX() - xo, 0, getZ() - zo);
+        if (step.lengthSqr() < 0.000001) return;
+        Set<Entity> done = new HashSet<>();
+        for (int i = -1; i < parts.length; i++) {
+            AABB box = i < 0 ? getBoundingBox() : parts[i].getBoundingBox();
+            AABB top = new AABB(box.minX, box.maxY - 0.2, box.minZ, box.maxX, box.maxY + 0.5, box.maxZ);
+            for (Entity other : level().getEntities(this, top,
+                    e -> e instanceof LivingEntity && !(e instanceof Sandworm) && !hasPassenger(e))) {
+                boolean mine = other instanceof Player player ? player.isLocalPlayer() : !level().isClientSide;
+                if (mine && done.add(other)) other.move(MoverType.SELF, step);
+            }
+        }
+    }
+
+    /** Befehl vom Reiter: zubeissen und ansaugen. */
+    public void attackCommand() {
+        if (!(level() instanceof ServerLevel server)) return;
+        float size = getWormSize();
+        suckTicks = 40;
+        playSound(SoundEvents.WARDEN_ATTACK_IMPACT, 3f, 0.6f);
+        Vec3 mouth = position().add(Vec3.directionFromRotation(0f, yBodyRot).scale(2.5 * size));
+        for (LivingEntity other : server.getEntitiesOfClass(LivingEntity.class,
+                new AABB(mouth, mouth).inflate(5 * size), this::canEat)) {
+            other.hurt(damageSources().mobAttack(this), 20f * size);
+        }
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -91,7 +169,7 @@ public class Sandworm extends Monster {
 
     @Override
     public EntityDimensions getDimensions(Pose pose) {
-        return super.getDimensions(pose).scale(getWormSize());
+        return super.getDimensions(pose).scale(getWormSize(), getWormSize() * 1.07f);
     }
 
     @Override
@@ -167,6 +245,8 @@ public class Sandworm extends Monster {
     @Override
     public void tick() {
         super.tick();
+        moveParts();
+        carry();
         if (!(level() instanceof ServerLevel server)) return;
         float size = getWormSize();
 
@@ -179,7 +259,7 @@ public class Sandworm extends Monster {
             return;
         }
 
-        if (tickCount % 20 == 0) {
+        if (tickCount % (isVehicle() ? 10 : 20) == 0) {
             for (LivingEntity other : server.getEntitiesOfClass(LivingEntity.class,
                     getBoundingBox().inflate(1.0), this::canEat)) {
                 other.hurt(damageSources().mobAttack(this), 6f * size);
@@ -330,5 +410,64 @@ public class Sandworm extends Monster {
         super.dropCustomDeathLoot(source, looting, recentlyHit);
         int teeth = Math.max(2, Math.round((4 + random.nextInt(3)) * getWormSize()));
         spawnAtLocation(new ItemStack(SandWelt.WORM_TOOTH.get(), teeth));
+    }
+
+    /** Ein fester Abschnitt des Wurms. Treffer und Klicks gehen an den Wurm weiter. */
+    public static class WormPart extends PartEntity<Sandworm> {
+        private final int index;
+
+        public WormPart(Sandworm parent, int index) {
+            super(parent);
+            this.index = index;
+            refreshDimensions();
+        }
+
+        @Override
+        public EntityDimensions getDimensions(Pose pose) {
+            float size = getParent().getWormSize();
+            return EntityDimensions.scalable(SHAPE[index][1] * size, SHAPE[index][2] * size);
+        }
+
+        @Override
+        public boolean canBeCollidedWith() {
+            return getParent().canBeCollidedWith();
+        }
+
+        @Override
+        public boolean isPickable() {
+            return !getParent().isVehicle();
+        }
+
+        @Override
+        public boolean hurt(DamageSource source, float amount) {
+            return getParent().hurt(source, amount);
+        }
+
+        @Override
+        public InteractionResult interact(Player player, InteractionHand hand) {
+            return getParent().interact(player, hand);
+        }
+
+        @Override
+        public boolean is(Entity entity) {
+            return this == entity || getParent() == entity;
+        }
+
+        @Override
+        public boolean shouldBeSaved() {
+            return false;
+        }
+
+        @Override
+        protected void defineSynchedData() {
+        }
+
+        @Override
+        protected void readAdditionalSaveData(CompoundTag tag) {
+        }
+
+        @Override
+        protected void addAdditionalSaveData(CompoundTag tag) {
+        }
     }
 }

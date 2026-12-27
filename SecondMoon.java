@@ -22,6 +22,40 @@ public class SecondMoon {
     private static final ResourceLocation TEXTURE =
             new ResourceLocation(SandWelt.ID, "textures/environment/moon2.png");
 
+    private static final ResourceLocation SUN =
+            new ResourceLocation(SandWelt.ID, "textures/environment/sun.png");
+
+    private static void sun(PoseStack stack, ClientLevel level, float partial) {
+        float alpha = 1f - Math.min(1f, level.getStarBrightness(partial) * 2f);
+        if (alpha <= 0f) return;
+        stack.pushPose();
+        stack.mulPose(Axis.YP.rotationDegrees(-90f));
+        stack.mulPose(Axis.XP.rotationDegrees(level.getTimeOfDay(partial) * 360f));
+        Matrix4f matrix = stack.last().pose();
+
+        FogRenderer.setupNoFog();
+        RenderSystem.depthMask(false);
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.setShader(GameRenderer::getPositionTexShader);
+        RenderSystem.setShaderColor(1f, 1f, 1f, alpha);
+        RenderSystem.setShaderTexture(0, SUN);
+
+        float size = 22f;
+        BufferBuilder buffer = Tesselator.getInstance().getBuilder();
+        buffer.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+        buffer.vertex(matrix, -size, 100f, -size).uv(0f, 0f).endVertex();
+        buffer.vertex(matrix, size, 100f, -size).uv(1f, 0f).endVertex();
+        buffer.vertex(matrix, size, 100f, size).uv(1f, 1f).endVertex();
+        buffer.vertex(matrix, -size, 100f, size).uv(0f, 1f).endVertex();
+        BufferUploader.drawWithShader(buffer.end());
+
+        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        RenderSystem.disableBlend();
+        RenderSystem.depthMask(true);
+        stack.popPose();
+    }
+
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_SKY) return;
@@ -29,6 +63,7 @@ public class SecondMoon {
         if (level == null || level.dimension() != SandWelt.DESERT_PLANET) return;
 
         float partial = event.getPartialTick();
+        sun(event.getPoseStack(), level, partial);
         float alpha = Math.min(1f, level.getStarBrightness(partial) * 2f);
         if (alpha <= 0f) return;
 

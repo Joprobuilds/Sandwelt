@@ -107,9 +107,22 @@ write(f"{D}/worldgen/biome/desert_planet.json", {
     "effects": {"sky_color": 0xE8862E, "fog_color": 0xE3A865,
                 "water_color": 0x3F76E4, "water_fog_color": 0x050533},
     "spawners": {
-        "monster": [{"type": f"{M}:desert_soldier", "weight": 20, "minCount": 1, "maxCount": 3}],
+        "monster": [],
         "creature": [{"type": f"{M}:desert_nomad", "weight": 8, "minCount": 2, "maxCount": 3}]},
-    "spawn_costs": {}, "carvers": {}, "features": []})
+    "spawn_costs": {}, "carvers": {}, "features": [[], [], [], [], [f"{M}:harvester"]]})
+
+write(f"{D}/worldgen/configured_feature/harvester.json", {"type": f"{M}:harvester", "config": {}})
+write(f"{D}/worldgen/placed_feature/harvester.json", {"feature": f"{M}:harvester", "placement": [
+    {"type": "minecraft:rarity_filter", "chance": 70},
+    {"type": "minecraft:in_square"},
+    {"type": "minecraft:heightmap", "heightmap": "WORLD_SURFACE_WG"},
+    {"type": "minecraft:biome"}]})
+write(f"{D}/loot_tables/chests/harvester.json", {"type": "minecraft:chest", "pools": [
+    {"rolls": {"min": 3, "max": 6}, "entries": [
+        {"type": "minecraft:item", "name": f"{M}:energy_dust", "weight": 5, "functions": [
+            {"function": "minecraft:set_count", "count": {"min": 1, "max": 4}}]},
+        {"type": "minecraft:item", "name": "minecraft:iron_ingot", "weight": 3},
+        {"type": "minecraft:item", "name": "minecraft:netherite_scrap", "weight": 1}]}]})
 
 write(f"{D}/worldgen/noise/dunes.json", {"firstOctave": -6, "amplitudes": [1.0, 0.4]})
 write(f"{D}/worldgen/noise/massif.json", {"firstOctave": -7, "amplitudes": [1.0, 0.5]})

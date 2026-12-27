@@ -15,6 +15,11 @@ import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.levelgen.feature.Feature;
+import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -41,6 +46,10 @@ public class SandWelt {
     public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, ID);
     public static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, ID);
     public static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, ID);
+
+    public static final DeferredRegister<Feature<?>> FEATURES = DeferredRegister.create(ForgeRegistries.FEATURES, ID);
+    public static final RegistryObject<Feature<NoneFeatureConfiguration>> HARVESTER =
+            FEATURES.register("harvester", CommonEvents.HarvesterFeature::new);
 
     // Bloecke
     public static final RegistryObject<Block> SAND_CONCRETE = block("sand_concrete", () -> new Block(stone()));
@@ -73,7 +82,17 @@ public class SandWelt {
             () -> new Item(new Item.Properties()));
 
     public static final RegistryObject<Item> WORM_HOOK = ITEMS.register("worm_hook",
-            () -> new Item(new Item.Properties().durability(64)));
+            () -> new Item(new Item.Properties().durability(64)) {
+                @Override
+                public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+                    if (player.getVehicle() instanceof Sandworm worm) {
+                        if (!level.isClientSide) worm.attackCommand();
+                        player.getCooldowns().addCooldown(this, 30);
+                        return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide);
+                    }
+                    return super.use(level, player, hand);
+                }
+            });
 
     // Ruestungen
     public static final RegistryObject<Item> BLACK_HELMET = armor("black_helmet", ModArmor.BLACK, ArmorItem.Type.HELMET);
@@ -114,6 +133,7 @@ public class SandWelt {
         ITEMS.register(bus);
         ENTITIES.register(bus);
         TABS.register(bus);
+        FEATURES.register(bus);
     }
 
     private static BlockBehaviour.Properties stone() {

@@ -197,4 +197,13 @@ for y in range(32):
         if (x - 15.5) ** 2 + (y - 15.5) ** 2 < 144:
             img[y][x] = col((225, 185, 150), 14)
 save("environment/moon2.png", img)
+img = new(32, 32)
+for y in range(32):
+    for x in range(32):
+        d = ((x - 15.5) ** 2 + (y - 15.5) ** 2) ** 0.5
+        if d < 9:
+            img[y][x] = (255, 252, 225, 255)
+        elif d < 16:
+            img[y][x] = (255, 215, 110, int(200 * (16 - d) / 7))
+save("environment/sun.png", img)
 print("Texturen erzeugt")

@@ -72,6 +72,9 @@ public class SandWelt {
     public static final RegistryObject<Item> WORM_TOOTH = ITEMS.register("worm_tooth",
             () -> new Item(new Item.Properties()));
 
+    public static final RegistryObject<Item> WORM_HOOK = ITEMS.register("worm_hook",
+            () -> new Item(new Item.Properties().durability(64)));
+
     // Ruestungen
     public static final RegistryObject<Item> BLACK_HELMET = armor("black_helmet", ModArmor.BLACK, ArmorItem.Type.HELMET);
     public static final RegistryObject<Item> BLACK_CHEST = armor("black_chestplate", ModArmor.BLACK, ArmorItem.Type.CHESTPLATE);

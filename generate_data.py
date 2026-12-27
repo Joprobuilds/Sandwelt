@@ -27,7 +27,7 @@ for b in ["sand_concrete", "palace_stone", "dark_metal", "thumper"]:
         "conditions": [{"condition": "minecraft:survives_explosion"}]}]})
 
 # ---------- Gegenstaende ----------
-weapons = ["black_longsword", "bone_dagger"]
+weapons = ["black_longsword", "bone_dagger", "worm_hook"]
 armor = [f"{p}_{t}" for p in ("black", "suit") for t in ("helmet", "chestplate", "leggings", "boots")]
 for i in weapons + armor + ["worm_tooth", "energy_dust", "star_compass"]:
     write(f"{A}/models/item/{i}.json", {
@@ -45,11 +45,18 @@ def recipe(result, pattern, key, count=1):
         "result": {"item": f"{M}:{result}", "count": count}})
 
 
-suit_key = {"L": "minecraft:leather", "I": "minecraft:iron_ingot", "G": "minecraft:glass_pane"}
-recipe("suit_helmet", ["LIL", "LGL"], suit_key)
-recipe("suit_chestplate", ["L L", "ILI", "LIL"], {k: suit_key[k] for k in "LI"})
-recipe("suit_leggings", ["LIL", "I I", "L L"], {k: suit_key[k] for k in "LI"})
-recipe("suit_boots", ["I I", "L L"], {k: suit_key[k] for k in "LI"})
+suit = {"L": "minecraft:leather", "N": "minecraft:netherite_ingot"}
+recipe("suit_helmet", ["LNL", "L L"], suit)
+recipe("suit_chestplate", ["L L", "LNL", "LLL"], suit)
+recipe("suit_leggings", ["LNL", "L L", "L L"], suit)
+recipe("suit_boots", ["L L", "LNL"], suit)
+black = {"I": "minecraft:iron_ingot", "N": "minecraft:netherite_ingot"}
+recipe("black_helmet", ["INI", "I I"], black)
+recipe("black_chestplate", ["I I", "INI", "III"], black)
+recipe("black_leggings", ["INI", "I I", "I I"], black)
+recipe("black_boots", ["I I", "INI"], black)
+recipe("worm_hook", ["TIT", " S ", " S "],
+       {"T": f"{M}:worm_tooth", "I": "minecraft:iron_ingot", "S": "minecraft:stick"})
 recipe("bone_dagger", ["T", "T", "S"], {"T": f"{M}:worm_tooth", "S": "minecraft:stick"})
 recipe("thumper", [" I ", "IRI", "III"], {"I": "minecraft:iron_ingot", "R": "minecraft:redstone"})
 recipe("star_compass", [" S ", "SCS", " S "], {"S": "minecraft:sand", "C": "minecraft:compass"})
@@ -74,6 +81,9 @@ de = {
     "item.sandwelt.sandworm_spawn_egg": "Sandwurm Spawn-Ei",
     "entity.sandwelt.desert_soldier": "Wüsten-Soldat", "entity.sandwelt.desert_nomad": "Wüsten-Nomade",
     "entity.sandwelt.sandworm": "Riesen-Sandwurm",
+    "item.sandwelt.worm_hook": "Wurmhaken",
+    "message.sandwelt.worm_tamed": "Der Sandwurm gehorcht dir jetzt!",
+    "message.sandwelt.worm_resists": "Der Sandwurm wehrt sich...",
     "message.sandwelt.need_sand": "Der Sand-Klopfer muss auf Sand stehen.",
 }
 write(f"{A}/lang/de_de.json", de)

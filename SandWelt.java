@@ -78,10 +78,14 @@ public class SandWelt {
     public static final RegistryObject<EntityType<CommonEvents.Ornithopter>> ORNITHOPTER = ENTITIES.register("ornithopter",
             () -> EntityType.Builder.of(CommonEvents.Ornithopter::new, MobCategory.MISC).sized(3f, 1.8f)
                     .clientTrackingRange(10).build("ornithopter"));
-    public static final RegistryObject<Item> HAND_CANNON = ITEMS.register("hand_cannon",
-            () -> new DesertSoldier.HandCannon(new Item.Properties().durability(200)));
     public static final RegistryObject<Item> ORNITHOPTER_EGG = ITEMS.register("ornithopter_spawn_egg",
             () -> new ForgeSpawnEggItem(ORNITHOPTER, 0x34363c, 0xc8a870, new Item.Properties()));
+
+    public static final RegistryObject<EntityType<CommonEvents.Warlord>> WARLORD = ENTITIES.register("warlord",
+            () -> EntityType.Builder.of(CommonEvents.Warlord::new, MobCategory.MONSTER).sized(1.5f, 3.6f)
+                    .clientTrackingRange(10).build("warlord"));
+    public static final RegistryObject<Item> WARLORD_EGG = ITEMS.register("warlord_spawn_egg",
+            () -> new ForgeSpawnEggItem(WARLORD, 0x17121a, 0xd9cfc3, new Item.Properties()));
 
     public static final DeferredRegister<Codec<? extends DensityFunction>> DENSITY =
             DeferredRegister.create(Registries.DENSITY_FUNCTION_TYPE, ID);

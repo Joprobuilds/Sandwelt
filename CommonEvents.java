@@ -5,6 +5,20 @@ import de.sandwelt.entity.DesertNomad;
 import de.sandwelt.entity.DesertSoldier;
 import de.sandwelt.entity.Sandworm;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerBossEvent;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.BossEvent;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.ai.goal.*;
+import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
+import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
+import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
@@ -127,6 +141,7 @@ public class CommonEvents {
             event.put(SandWelt.NOMAD.get(), DesertNomad.createAttributes().build());
             event.put(SandWelt.SANDWORM.get(), Sandworm.createAttributes().build());
             event.put(SandWelt.ORNITHOPTER.get(), Ornithopter.createAttributes().build());
+            event.put(SandWelt.WARLORD.get(), Warlord.createAttributes().build());
         }
 
         @SubscribeEvent
@@ -184,6 +199,7 @@ public class CommonEvents {
             for (ServerPlayer player : level.players()) {
                 int px = player.getBlockX(), pz = player.getBlockZ();
                 city(level, px, pz, close);
+                warlord(level, px, pz);
                 harvester(level, px, pz, close);
                 caves(level, px, pz, close);
                 patrols(level, px, pz, close);
@@ -209,7 +225,11 @@ public class CommonEvents {
             Map<EntityType<?>, Integer> present = new HashMap<>();
             for (Mob mob : level.getEntitiesOfClass(Mob.class, area)) present.merge(mob.getType(), 1, Integer::sum);
 
+            WarData data = WarData.get(level);
+            boolean seen = data.visited.contains(key);
             for (Slot slot : slots) {
+                // Kriegsherr tot: in schon besuchten Gegenden kommen keine Soldaten zurueck
+                if (seen && slot.type() == SandWelt.SOLDIER.get() && data.pacified(slot.x(), slot.z())) continue;
                 int have = present.getOrDefault(slot.type(), 0);
                 if (have > 0) {
                     present.put(slot.type(), have - 1);
@@ -227,6 +247,23 @@ public class CommonEvents {
                 level.addFreshEntity(mob);
             }
             ACTIVE.add(key);
+            if (data.visited.add(key)) data.setDirty();
+        }
+
+        private static void warlord(ServerLevel level, int px, int pz) {
+            int cx = nearest(px, 1536, 384), cz = nearest(pz, 1536, 384);
+            if (Math.hypot(px - cx, pz - cz) > 90) return;
+            BlockPos throne = new BlockPos(cx, BASE + 1, cz - 20);
+            WarData data = WarData.get(level);
+            String key = cx + "," + cz;
+            if (data.bosses.contains(key) || !level.areEntitiesLoaded(new ChunkPos(throne).toLong())) return;
+            Warlord boss = SandWelt.WARLORD.get().create(level);
+            if (boss == null) return;
+            boss.moveTo(cx + 0.5, BASE + 1, cz - 19.5, 0f, 0f);
+            boss.setPersistenceRequired();
+            level.addFreshEntity(boss);
+            data.bosses.add(key);
+            data.setDirty();
         }
 
         /** Stadt in vier Vierteln: jedes dritte Haus hat einen Soldaten und einen Dorfbewohner. */
@@ -240,17 +277,14 @@ public class CommonEvents {
                     for (int i = 0; i < 8; i++) {
                         for (int j = 0; j < 8; j++) {
                             House h = house(level.getSeed(), cx, cz, sx, sz, i, j);
-                            if (h == null || h.type() == 7 || number++ % 3 != 0) continue;
+                            if (h == null || h.type() >= 7 || number++ % 3 != 0) continue;
                             int u = 4 + 12 * i + h.u0() + h.w() / 2;
                             int v = 4 + 12 * j + h.v0();
                             slots.add(new Slot(SandWelt.SOLDIER.get(), cx + sx * u, BASE + 1, cz + sz * (v - 1)));
                             slots.add(new Slot(EntityType.VILLAGER, cx + sx * u, BASE + 1, cz + sz * (v + h.d() / 2)));
                         }
                     }
-                    for (int n = 0; n < 2; n++) {
-                        slots.add(new Slot(SandWelt.ORNITHOPTER.get(), cx + sx * (40 + n * 30), BASE + 24 + n * 4,
-                                cz + sz * (70 - n * 25)));
-                    }
+                    slots.add(new Slot(SandWelt.ORNITHOPTER.get(), cx + sx * 70, BASE + 1, cz + sz * 58));
                     // Palastwache
                     slots.add(new Slot(SandWelt.SOLDIER.get(), cx + sx * 6, BASE + 1, cz + sz * 20));
                     slots.add(new Slot(SandWelt.SOLDIER.get(), cx + sx * 7, BASE + 1, cz + sz * 44));
@@ -324,18 +358,14 @@ public class CommonEvents {
         int v0 = 1 + random.nextInt(Math.max(1, 11 - d));
         int type = random.nextInt(8);
         int height = random.nextInt(3) == 0 ? 9 : 5 + random.nextInt(2);
+        if (i == 5 && j == 4) type = 8; // Landeplatz
         return new House(u0, v0, w, d, height, type, random.nextInt(10000));
     }
 
-    /** Libellen-Fluggeraet: schwebt, schiesst dann ruckartig weiter. */
+    /** Kampfgleiter: steht auf seinen Kufen, bis ein Spieler einsteigt und ihn fliegt. */
     public static class Ornithopter extends PathfinderMob {
-        private Vec3 home;
-        private Vec3 goal;
-        private int hover;
-
         public Ornithopter(EntityType<? extends Ornithopter> type, Level level) {
             super(type, level);
-            setNoGravity(true);
         }
 
         public static AttributeSupplier.Builder createAttributes() {
@@ -343,23 +373,52 @@ public class CommonEvents {
         }
 
         @Override
+        protected void registerGoals() {
+        }
+
+        @Override
+        protected InteractionResult mobInteract(Player player, InteractionHand hand) {
+            if (isVehicle() || player.isShiftKeyDown()) return InteractionResult.PASS;
+            if (!level().isClientSide) player.startRiding(this);
+            return InteractionResult.sidedSuccess(level().isClientSide);
+        }
+
+        @Override
+        public LivingEntity getControllingPassenger() {
+            return getFirstPassenger() instanceof Player player ? player : null;
+        }
+
+        @Override
+        public double getPassengersRidingOffset() {
+            return 0.8;
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            setNoGravity(isVehicle());
+            if (isVehicle() && !onGround() && tickCount % 5 == 0) {
+                playSound(SoundEvents.PHANTOM_FLAP, 0.8f, 1.8f);
+            }
+        }
+
+        @Override
         public void travel(Vec3 input) {
-            if (home == null) home = position();
             Vec3 motion = getDeltaMovement();
-            if (hover > 0) {
-                hover--;
-                motion = motion.scale(0.8).add(0, Math.sin(tickCount * 0.2) * 0.01, 0);
-            } else if (goal == null || position().distanceToSqr(goal) < 4 || horizontalCollision) {
-                hover = 15 + random.nextInt(40);
-                goal = home.add(random.nextInt(37) - 18, random.nextInt(9) - 4, random.nextInt(37) - 18);
-            } else {
-                motion = motion.scale(0.7).add(goal.subtract(position()).normalize().scale(0.22));
-                float yaw = (float) (Math.atan2(motion.z, motion.x) * 180 / Math.PI) - 90f;
+            if (getControllingPassenger() instanceof Player pilot) {
+                // W fliegt in Blickrichtung (auch hoch und runter), ohne Taste schwebt er
+                float yaw = pilot.getYRot();
                 setYRot(yaw);
-                yBodyRot = yHeadRot = yaw;
+                yRotO = yBodyRot = yHeadRot = yaw;
+                float forward = pilot.zza > 0 ? 1f : pilot.zza < 0 ? -0.4f : 0f;
+                motion = motion.scale(0.86).add(pilot.getLookAngle().scale(forward * 0.17));
+                if (onGround() && motion.y < 0) motion = new Vec3(motion.x * 0.8, 0, motion.z * 0.8);
+            } else {
+                motion = new Vec3(motion.x * 0.6, onGround() ? 0 : Math.max(-0.5, motion.y - 0.05), motion.z * 0.6);
             }
             setDeltaMovement(motion);
-            move(MoverType.SELF, motion);
+            // Etwas Druck nach unten, damit das Spiel den Boden erkennt
+            move(MoverType.SELF, motion.y == 0 ? motion.add(0, -0.04, 0) : motion);
         }
 
         @Override
@@ -378,26 +437,159 @@ public class CommonEvents {
         }
 
         @Override
+        public boolean canBeCollidedWith() {
+            return isAlive();
+        }
+
+        @Override
+        public boolean removeWhenFarAway(double distance) {
+            return false;
+        }
+    }
+
+    /** Merkt sich, wo der Kriegsherr schon erschienen und wo er gefallen ist. */
+    public static class WarData extends SavedData {
+        final Set<String> bosses = new HashSet<>();
+        final Set<String> deaths = new HashSet<>();
+        final Set<String> visited = new HashSet<>();
+
+        static WarData get(ServerLevel level) {
+            return level.getDataStorage().computeIfAbsent(WarData::load, WarData::new, "sandwelt_war");
+        }
+
+        private static WarData load(CompoundTag tag) {
+            WarData data = new WarData();
+            read(tag, "bosses", data.bosses);
+            read(tag, "deaths", data.deaths);
+            read(tag, "visited", data.visited);
+            return data;
+        }
+
+        private static void read(CompoundTag tag, String name, Set<String> target) {
+            ListTag list = tag.getList(name, Tag.TAG_STRING);
+            for (int i = 0; i < list.size(); i++) target.add(list.getString(i));
+        }
+
+        private static ListTag write(Set<String> source) {
+            ListTag list = new ListTag();
+            for (String text : source) list.add(StringTag.valueOf(text));
+            return list;
+        }
+
+        @Override
+        public CompoundTag save(CompoundTag tag) {
+            tag.put("bosses", write(bosses));
+            tag.put("deaths", write(deaths));
+            tag.put("visited", write(visited));
+            return tag;
+        }
+
+        boolean pacified(int x, int z) {
+            for (String death : deaths) {
+                String[] p = death.split(",");
+                if (Math.hypot(x - Integer.parseInt(p[0]), z - Integer.parseInt(p[1])) <= 500) return true;
+            }
+            return false;
+        }
+    }
+
+    /** Der Schwebende Kriegsherr. */
+    public static class Warlord extends Monster {
+        private final ServerBossEvent bossBar = new ServerBossEvent(
+                Component.translatable("entity.sandwelt.warlord"),
+                BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.NOTCHED_10);
+        private int cooldown = 60;
+
+        public Warlord(EntityType<? extends Warlord> type, Level level) {
+            super(type, level);
+            xpReward = 150;
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return Monster.createMonsterAttributes()
+                    .add(Attributes.MAX_HEALTH, 300)
+                    .add(Attributes.ARMOR, 8)
+                    .add(Attributes.ATTACK_DAMAGE, 12)
+                    .add(Attributes.ATTACK_KNOCKBACK, 1.5)
+                    .add(Attributes.KNOCKBACK_RESISTANCE, 1.0)
+                    .add(Attributes.MOVEMENT_SPEED, 0.19)
+                    .add(Attributes.FOLLOW_RANGE, 40);
+        }
+
+        @Override
+        protected void registerGoals() {
+            goalSelector.addGoal(2, new MeleeAttackGoal(this, 1.0, true));
+            goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 16f));
+            targetSelector.addGoal(1, new HurtByTargetGoal(this));
+            targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, true));
+        }
+
+        @Override
+        protected void customServerAiStep() {
+            super.customServerAiStep();
+            bossBar.setProgress(getHealth() / getMaxHealth());
+            if (cooldown > 0) cooldown--;
+            LivingEntity target = getTarget();
+            if (cooldown > 0 || target == null || distanceToSqr(target) > 24 * 24 || !hasLineOfSight(target)) return;
+            cooldown = 70;
+            ServerLevel server = (ServerLevel) level();
+            Vec3 from = position().add(0, 2.4, 0);
+            Vec3 way = target.getEyePosition().subtract(from);
+            for (int i = 2; i < 24; i++) {
+                Vec3 p = from.add(way.scale(i / 24.0));
+                server.sendParticles(ParticleTypes.ELECTRIC_SPARK, p.x, p.y, p.z, 6, 0.1, 0.1, 0.1, 0);
+                server.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, p.x, p.y, p.z, 1, 0, 0, 0, 0);
+            }
+            playSound(SoundEvents.WARDEN_SONIC_BOOM, 2f, 1.3f);
+            if (target.hurt(damageSources().mobAttack(this), 10f)) {
+                target.knockback(1.2, getX() - target.getX(), getZ() - target.getZ());
+                target.hurtMarked = true;
+            }
+        }
+
+        @Override
+        public void aiStep() {
+            super.aiStep();
+            if (level().isClientSide) { // Schwebe-Funken
+                level().addParticle(ParticleTypes.SOUL_FIRE_FLAME, getX() + (random.nextDouble() - 0.5),
+                        getY() + 0.1, getZ() + (random.nextDouble() - 0.5), 0, -0.02, 0);
+            }
+        }
+
+        @Override
+        public void die(DamageSource source) {
+            super.die(source);
+            if (level() instanceof ServerLevel server) {
+                WarData data = WarData.get(server);
+                if (data.deaths.add(getBlockX() + "," + getBlockZ())) data.setDirty();
+            }
+        }
+
+        @Override
+        public boolean causeFallDamage(float distance, float multiplier, DamageSource source) {
+            return false;
+        }
+
+        @Override
+        protected boolean shouldDespawnInPeaceful() {
+            return false;
+        }
+
+        @Override
         public boolean removeWhenFarAway(double distance) {
             return false;
         }
 
         @Override
-        public void addAdditionalSaveData(CompoundTag tag) {
-            super.addAdditionalSaveData(tag);
-            if (home != null) {
-                tag.putDouble("HomeX", home.x);
-                tag.putDouble("HomeY", home.y);
-                tag.putDouble("HomeZ", home.z);
-            }
+        public void startSeenByPlayer(ServerPlayer player) {
+            super.startSeenByPlayer(player);
+            bossBar.addPlayer(player);
         }
 
         @Override
-        public void readAdditionalSaveData(CompoundTag tag) {
-            super.readAdditionalSaveData(tag);
-            if (tag.contains("HomeX")) {
-                home = new Vec3(tag.getDouble("HomeX"), tag.getDouble("HomeY"), tag.getDouble("HomeZ"));
-            }
+        public void stopSeenByPlayer(ServerPlayer player) {
+            super.stopSeenByPlayer(player);
+            bossBar.removePlayer(player);
         }
     }
 
@@ -484,6 +676,11 @@ public class CommonEvents {
             int cu = (ax - 4) % 12, cv = (az - 4) % 12;
             House h = CommonEvents.house(level.getSeed(), x - dx, z - dz, sx, sz, i, j);
             if (h == null) return;
+            if (h.type() == 8) {
+                int m = Math.max(Math.abs(cu - 6), Math.abs(cv - 6));
+                set(level, x, BASE, z, m == 5 || m == 0 ? SandWelt.DARK_METAL.get().defaultBlockState() : light);
+                return;
+            }
             if (h.type() == 7) {
                 plaza(level, x, z, cu - 6, cv - 6, h);
                 return;

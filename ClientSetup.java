@@ -26,6 +26,8 @@ public class ClientSetup {
     private static final ModelLayerLocation NOMAD = layer("desert_nomad");
     private static final ModelLayerLocation ORNITHOPTER = layer("ornithopter");
 
+    private static final ModelLayerLocation WARLORD = layer("warlord");
+
     private static ModelLayerLocation layer(String name) {
         return new ModelLayerLocation(new ResourceLocation(SandWelt.ID, name), "main");
     }
@@ -36,6 +38,7 @@ public class ClientSetup {
         event.registerLayerDefinition(SOLDIER, () -> person(true));
         event.registerLayerDefinition(NOMAD, () -> person(false));
         event.registerLayerDefinition(ORNITHOPTER, ClientSetup::ornithopter);
+        event.registerLayerDefinition(WARLORD, ClientSetup::warlord);
     }
 
     @SubscribeEvent
@@ -44,6 +47,7 @@ public class ClientSetup {
         event.registerEntityRenderer(SandWelt.NOMAD.get(), ctx -> humanoid(ctx, NOMAD, "desert_nomad"));
         event.registerEntityRenderer(SandWelt.SANDWORM.get(), SandwormRenderer::new);
         event.registerEntityRenderer(SandWelt.ORNITHOPTER.get(), OrnithopterRenderer::new);
+        event.registerEntityRenderer(SandWelt.WARLORD.get(), WarlordRenderer::new);
     }
 
     private static <T extends Mob> HumanoidMobRenderer<T, HumanoidModel<T>> humanoid(
@@ -93,21 +97,95 @@ public class ClientSetup {
         MeshDefinition mesh = new MeshDefinition();
         PartDefinition root = mesh.getRoot();
         root.addOrReplaceChild("body", CubeListBuilder.create()
-                .texOffs(0, 0).addBox(-3, -3, -6, 6, 6, 12)      // Rumpf
-                .texOffs(36, 0).addBox(-2.5f, -3, -11, 5, 5, 6)  // Kanzel
-                .texOffs(0, 20).addBox(-1.5f, -2, 6, 3, 3, 20)   // Schwanz
-                .texOffs(60, 0).addBox(-4, 2, -4, 1, 6, 1)       // Beine
-                .texOffs(60, 0).addBox(3, 2, -4, 1, 6, 1)
-                .texOffs(60, 0).addBox(-4, 2, 4, 1, 6, 1)
-                .texOffs(60, 0).addBox(3, 2, 4, 1, 6, 1), PartPose.offset(0, 14, 0));
+                .texOffs(0, 0).addBox(-6, 10, -8, 12, 10, 20)     // Rumpf
+                .texOffs(64, 20).addBox(-5, 16, -16, 10, 4, 8)    // Nase
+                .texOffs(0, 32).addBox(-2, 11, 12, 4, 4, 24)      // Heckausleger
+                .texOffs(56, 32).addBox(-0.5f, 3, 31, 1, 10, 5)   // Seitenleitwerk
+                .texOffs(56, 48).addBox(-6, 12, 30, 12, 1, 4)     // Hoehenleitwerk
+                .texOffs(90, 34).addBox(-10, 10, 0, 4, 4, 8)      // Triebwerke
+                .texOffs(90, 34).addBox(6, 10, 0, 4, 4, 8)
+                .texOffs(0, 62).addBox(-8, 22, -12, 2, 2, 26)     // Kufen
+                .texOffs(0, 62).addBox(6, 22, -12, 2, 2, 26)
+                .texOffs(60, 62).addBox(-7, 19, -6, 1, 4, 1)      // Streben
+                .texOffs(60, 62).addBox(6, 19, -6, 1, 4, 1)
+                .texOffs(60, 62).addBox(-7, 19, 8, 1, 4, 1)
+                .texOffs(60, 62).addBox(6, 19, 8, 1, 4, 1), PartPose.ZERO);
+        // Schraege Glaskanzel
+        root.addOrReplaceChild("canopy", CubeListBuilder.create().texOffs(64, 0).addBox(-5, 0, -12, 10, 7, 12),
+                PartPose.offsetAndRotation(0, 10, -6, 0.45f, 0, 0));
         for (int i = 0; i < 4; i++) {
             boolean right = i % 2 == 0;
-            float z = i < 2 ? -3 : 4;
-            root.addOrReplaceChild("wing" + i, CubeListBuilder.create().texOffs(0, 44)
-                            .addBox(right ? -30 : 0, 0, -2.5f, 30, 0.5f, 5),
-                    PartPose.offsetAndRotation(right ? -3 : 3, 11, z, 0, (i < 2 ? 0.2f : -0.3f) * (right ? 1 : -1), 0));
+            float z = i < 2 ? -2 : 8;
+            root.addOrReplaceChild("wing" + i, CubeListBuilder.create().texOffs(0, 92)
+                            .addBox(right ? -32 : 0, 0, -2, 32, 1, 4),
+                    PartPose.offset(right ? -6 : 6, 11, z));
         }
-        return LayerDefinition.create(mesh, 128, 64);
+        return LayerDefinition.create(mesh, 128, 128);
+    }
+
+    private static LayerDefinition warlord() {
+        MeshDefinition mesh = new MeshDefinition();
+        PartDefinition root = mesh.getRoot();
+        // Modell ist 40 Pixel hoch, die Unterkante schwebt ueber dem Boden
+        root.addOrReplaceChild("head", CubeListBuilder.create().texOffs(0, 0).addBox(-5, -10, -5, 10, 10, 10),
+                PartPose.offset(0, -10, 0));
+        root.addOrReplaceChild("torso", CubeListBuilder.create()
+                .texOffs(0, 20).addBox(-9, -11, -6, 18, 3, 12)    // Kragen und Schultern
+                .texOffs(0, 35).addBox(-10, -8, -7, 20, 16, 14), PartPose.ZERO);
+        root.addOrReplaceChild("coat", CubeListBuilder.create()
+                .texOffs(0, 66).addBox(-11, 8, -8, 22, 10, 16)
+                .texOffs(0, 93).addBox(-12, 18, -9, 24, 9, 18), PartPose.ZERO);
+        root.addOrReplaceChild("right_arm", CubeListBuilder.create().texOffs(78, 0).addBox(-6, -2, -3, 6, 20, 6),
+                PartPose.offset(-10, -6, 0));
+        root.addOrReplaceChild("left_arm", CubeListBuilder.create().texOffs(78, 0).mirror().addBox(0, -2, -3, 6, 20, 6),
+                PartPose.offset(10, -6, 0));
+        return LayerDefinition.create(mesh, 128, 128);
+    }
+
+    private static class WarlordModel extends HierarchicalModel<CommonEvents.Warlord> {
+        private final ModelPart root;
+
+        WarlordModel(ModelPart root) {
+            this.root = root;
+        }
+
+        @Override
+        public ModelPart root() {
+            return root;
+        }
+
+        @Override
+        public void setupAnim(CommonEvents.Warlord entity, float limbSwing, float limbSwingAmount,
+                              float ageInTicks, float headYaw, float headPitch) {
+            root.getChild("head").yRot = headYaw * Mth.DEG_TO_RAD;
+            root.getChild("head").xRot = headPitch * Mth.DEG_TO_RAD;
+            float swing = Mth.sin(attackTime * Mth.PI);
+            root.getChild("right_arm").xRot = -swing * 2f;
+            root.getChild("left_arm").xRot = -swing * 2f;
+            root.getChild("right_arm").zRot = 0.1f;
+            root.getChild("left_arm").zRot = -0.1f;
+        }
+    }
+
+    private static class WarlordRenderer extends MobRenderer<CommonEvents.Warlord, WarlordModel> {
+        private static final ResourceLocation TEXTURE =
+                new ResourceLocation(SandWelt.ID, "textures/entity/warlord.png");
+
+        WarlordRenderer(EntityRendererProvider.Context context) {
+            super(context, new WarlordModel(context.bakeLayer(WARLORD)), 1f);
+        }
+
+        @Override
+        protected void scale(CommonEvents.Warlord entity, PoseStack pose, float partialTick) {
+            pose.scale(1.3f, 1.3f, 1.3f);
+            // Negative Werte heben an: leichtes Auf und Ab
+            pose.translate(0f, -0.3f + Mth.sin((entity.tickCount + partialTick) * 0.08f) * 0.08f, 0f);
+        }
+
+        @Override
+        public ResourceLocation getTextureLocation(CommonEvents.Warlord entity) {
+            return TEXTURE;
+        }
     }
 
     private static class OrnithopterModel extends HierarchicalModel<CommonEvents.Ornithopter> {
@@ -126,7 +204,9 @@ public class ClientSetup {
         public void setupAnim(CommonEvents.Ornithopter entity, float limbSwing, float limbSwingAmount,
                               float ageInTicks, float headYaw, float headPitch) {
             for (int i = 0; i < 4; i++) {
-                float flap = Mth.sin(ageInTicks * 2.3f + (i < 2 ? 0f : 1.8f)) * 0.45f;
+                // Nur in Betrieb schlagen die Blaetter, geparkt stehen sie still
+                boolean active = entity.isVehicle() || !entity.onGround();
+                float flap = active ? Mth.sin(ageInTicks * 3.6f + (i < 2 ? 0f : 3.14f)) * 0.28f : 0f;
                 root.getChild("wing" + i).zRot = i % 2 == 0 ? flap : -flap;
             }
         }

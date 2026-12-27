@@ -51,13 +51,13 @@ write(f"{D}/loot_tables/blocks/gray_door.json", {"type": "minecraft:block", "poo
                     "properties": {"half": "lower"}}]}]})
 
 # ---------- Gegenstaende ----------
-weapons = ["black_longsword", "bone_dagger", "worm_hook", "hand_cannon"]
+weapons = ["black_longsword", "bone_dagger", "worm_hook"]
 armor = [f"{p}_{t}" for p in ("black", "suit") for t in ("helmet", "chestplate", "leggings", "boots")]
 for i in weapons + armor + ["worm_tooth", "energy_dust", "star_compass"]:
     write(f"{A}/models/item/{i}.json", {
         "parent": "minecraft:item/handheld" if i in weapons else "minecraft:item/generated",
         "textures": {"layer0": f"{M}:item/{i}"}})
-for m in ["desert_soldier", "desert_nomad", "sandworm", "ornithopter"]:
+for m in ["desert_soldier", "desert_nomad", "sandworm", "ornithopter", "warlord"]:
     write(f"{A}/models/item/{m}_spawn_egg.json", {"parent": "minecraft:item/template_spawn_egg"})
 
 
@@ -144,8 +144,9 @@ de = {
     "item.sandwelt.worm_hook": "Wurmhaken",
     "block.sandwelt.sand_concrete_stairs": "Sandbetonstufen",
     "block.sandwelt.palace_stone_stairs": "Palaststeinstufen",
-    "item.sandwelt.hand_cannon": "Wüstenkanone",
-    "entity.sandwelt.ornithopter": "Libellen-Fluggerät",
+    "entity.sandwelt.warlord": "Der Schwebende Kriegsherr",
+    "item.sandwelt.warlord_spawn_egg": "Kriegsherr Spawn-Ei",
+    "entity.sandwelt.ornithopter": "Kampfgleiter",
     "item.sandwelt.ornithopter_spawn_egg": "Fluggerät Spawn-Ei",
     "block.sandwelt.gray_door": "Graue Tür",
     "message.sandwelt.worm_tamed": "Der Sandwurm gehorcht dir jetzt!",

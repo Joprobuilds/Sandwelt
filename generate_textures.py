@@ -295,18 +295,24 @@ for y in range(18, 32):
         img[y][x] = CLEAR
 save("entity/desert_nomad.png", img)
 
-# Fluggeraet
-img = new(128, 64)
-rect(img, 0, 0, 128, 44, (62, 66, 74), 8)
-for x in range(0, 128, 6):
-    rect(img, x, 0, 1, 44, (40, 42, 48))
-rect(img, 36, 0, 22, 9, (60, 140, 190), 12)            # Kanzelglas
-for y in range(3, 44, 9):
-    rect(img, 0, y, 60, 1, (176, 140, 80))
-rect(img, 0, 44, 70, 6, (190, 196, 204), 6)            # Fluegel
-for x in range(0, 70, 5):
-    rect(img, x, 44, 1, 6, (105, 110, 122))
-rect(img, 0, 47, 70, 1, (105, 110, 122))
+# Kampfgleiter (128x128)
+img = new(128, 128)
+rect(img, 0, 0, 128, 128, (62, 66, 74), 5)
+for y in range(0, 128, 8):
+    rect(img, 0, y, 128, 1, (42, 44, 52), 2)
+for x in range(0, 128, 11):
+    rect(img, x, 0, 1, 128, (48, 51, 60), 2)
+for x in range(3, 128, 11):
+    for y in range(3, 128, 8):
+        img[y][x] = col((140, 146, 160), 4)
+rect(img, 64, 0, 44, 19, (38, 110, 165), 8)           # Glaskanzel
+for x in (64, 76, 86, 98, 107):
+    rect(img, x, 0, 1, 19, (30, 32, 40), 2)
+for i in range(11):
+    img[13 + i % 5][78 + i % 8] = col((170, 220, 245), 6)
+rect(img, 0, 20, 64, 2, (190, 120, 45), 5)            # Warnstreifen
+rect(img, 0, 92, 74, 6, (120, 126, 140), 5)           # Rotorblaetter
+rect(img, 0, 97, 74, 1, (200, 130, 50), 4)
 save("entity/ornithopter.png", img)
 
 # Sandwurm (128x128)
@@ -370,10 +376,24 @@ rect(img, 4, 1, 8, 14, (105, 108, 115), 4)
 rect(img, 6, 3, 4, 2, (45, 48, 58))
 rect(img, 10, 8, 1, 2, (200, 200, 205))
 save("item/gray_door.png", img)
-cannon = ["................", "................", "................", "..###########...",
-          ".#ooooooooooo##.", ".#ooooooooooo##.", "..###########...", "....##g##.......",
-          "....#gg##.......", "...hh...........", "..hhh...........", "..hh............",
-          "................", "................", "................", "................"]
-save("item/hand_cannon.png", pattern(cannon, {"#": (40, 40, 50), "o": (90, 95, 115), "g": (210, 130, 40),
-                                              "h": (80, 52, 30)}))
+# Kriegsherr (128x128)
+img = new(128, 128)
+rect(img, 0, 0, 128, 128, (26, 20, 32), 4)
+rect(img, 0, 0, 40, 20, (216, 206, 200), 4)            # Glatze
+for x, y in [(12, 13), (17, 13)]:
+    rect(img, x, y, 3, 1, (40, 14, 14), 2)
+    img[y][x + 1] = col((230, 40, 30), 3)
+    rect(img, x, y - 1, 3, 1, (150, 135, 132), 3)
+rect(img, 13, 17, 6, 1, (120, 70, 72), 3)
+rect(img, 15, 14, 2, 2, (190, 178, 174), 3)
+for y in range(24, 128, 7):                             # Mantelfalten
+    rect(img, 0, y, 128, 1, (38, 30, 46), 3)
+for x in range(3, 128, 9):
+    rect(img, x, 40, 1, 88, (14, 10, 20), 2)
+rect(img, 0, 20, 64, 3, (150, 40, 40), 5)               # roter Kragen
+rect(img, 24, 35, 2, 22, (176, 140, 70), 6)             # goldene Knopfleiste
+for y in range(37, 56, 5):
+    rect(img, 29, y, 2, 2, (215, 180, 90), 5)
+rect(img, 0, 119, 128, 2, (150, 40, 40), 5)
+save("entity/warlord.png", img)
 print("Texturen erzeugt")

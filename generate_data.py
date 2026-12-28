@@ -180,6 +180,10 @@ write(f"{D}/worldgen/biome/desert_planet.json", {
 
 write(f"{D}/worldgen/configured_feature/buildings.json", {"type": f"{M}:buildings", "config": {}})
 write(f"{D}/worldgen/placed_feature/buildings.json", {"feature": f"{M}:buildings", "placement": []})
+write(f"{D}/loot_tables/chests/safe.json", {"type": "minecraft:chest", "pools": [
+    {"rolls": {"min": 8, "max": 14}, "entries": [
+        {"type": "minecraft:item", "name": f"{M}:energy_dust", "functions": [
+            {"function": "minecraft:set_count", "count": {"min": 8, "max": 24}}]}]}]})
 write(f"{D}/loot_tables/chests/harvester.json", {"type": "minecraft:chest", "pools": [
     {"rolls": {"min": 3, "max": 6}, "entries": [
         {"type": "minecraft:item", "name": f"{M}:energy_dust", "weight": 5, "functions": [

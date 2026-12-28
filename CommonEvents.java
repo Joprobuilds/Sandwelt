@@ -5,6 +5,7 @@ import de.sandwelt.entity.DesertNomad;
 import de.sandwelt.entity.DesertSoldier;
 import de.sandwelt.entity.Sandworm;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
@@ -155,7 +156,10 @@ public class CommonEvents {
         }
     }
 
-    private record Slot(EntityType<? extends Mob> type, int x, int y, int z) {
+    private record Slot(EntityType<? extends Mob> type, int x, int y, int z, int role) {
+        Slot(EntityType<? extends Mob> type, int x, int y, int z) {
+            this(type, x, y, z, 0);
+        }
         // y = 0 bedeutet: auf die Oberflaeche setzen
     }
 
@@ -223,17 +227,21 @@ public class CommonEvents {
                 }
             }
             AABB area = new AABB(x - radius, -64, z - radius, x + radius, 320, z + radius);
-            Map<EntityType<?>, Integer> present = new HashMap<>();
-            for (Mob mob : level.getEntitiesOfClass(Mob.class, area)) present.merge(mob.getType(), 1, Integer::sum);
+            Map<String, Integer> present = new HashMap<>();
+            for (Mob mob : level.getEntitiesOfClass(Mob.class, area)) {
+                int role = mob instanceof DesertNomad nomad ? nomad.role() : 0;
+                present.merge(mob.getType().getDescriptionId() + role, 1, Integer::sum);
+            }
 
             WarData data = WarData.get(level);
             boolean seen = data.visited.contains(key);
             for (Slot slot : slots) {
                 // Kriegsherr tot: in schon besuchten Gegenden kommen keine Soldaten zurueck
                 if (seen && slot.type() == SandWelt.SOLDIER.get() && data.pacified(slot.x(), slot.z())) continue;
-                int have = present.getOrDefault(slot.type(), 0);
+                String kind = slot.type().getDescriptionId() + slot.role();
+                int have = present.getOrDefault(kind, 0);
                 if (have > 0) {
-                    present.put(slot.type(), have - 1);
+                    present.put(kind, have - 1);
                     continue;
                 }
                 if (!level.hasChunk(slot.x() >> 4, slot.z() >> 4)) continue;
@@ -245,6 +253,7 @@ public class CommonEvents {
                 mob.finalizeSpawn(level, level.getCurrentDifficultyAt(mob.blockPosition()),
                         MobSpawnType.STRUCTURE, null, null);
                 mob.setPersistenceRequired();
+                if (mob instanceof DesertNomad nomad) nomad.applyRole(slot.role());
                 level.addFreshEntity(mob);
             }
             ACTIVE.add(key);
@@ -325,8 +334,12 @@ public class CommonEvents {
                     int[] c = caveSite(level, i, j);
                     if (c.length == 0) continue;
                     List<Slot> slots = new ArrayList<>();
-                    for (int n = 0; n < 10; n++) {
+                    for (int n = 0; n < 9; n++) {
                         slots.add(new Slot(SandWelt.NOMAD.get(), c[0] - 8 + (n % 5) * 4, 97, c[1] + (n < 5 ? -5 : 5)));
+                    }
+                    slots.add(new Slot(SandWelt.NOMAD.get(), c[0] + 8, 97, c[1] + 5, 1)); // Anfuehrer
+                    for (int n = 0; n < 4; n++) { // Kinder
+                        slots.add(new Slot(SandWelt.NOMAD.get(), c[0] - 5 + n * 3, 97, c[1] + 2, 2));
                     }
                     group(level, "cave" + i + "," + j, px, pz, c[0], c[1], 90, 160, 48, slots, close);
                 }
@@ -367,11 +380,18 @@ public class CommonEvents {
         int v0 = 1 + random.nextInt(Math.max(1, 11 - d));
         int type = random.nextInt(8);
         int height = random.nextInt(3) == 0 ? 9 : 5 + random.nextInt(2);
-        if (i == 0 && sz > 0) { // Platz fuer die Palmenallee
-            u0 = 4;
-            w = 7;
+        if (i == 0 && sz > 0) return null; // Freiraum um die Palmenallee
+        if (i == 4 && j < 4) { // Abstand zum Palast
+            u0 = 3;
+            w = Math.min(w, 9);
         }
-        return new House(u0, v0, w, d, height, type, random.nextInt(10000));
+        if (j == 4 && i < 4) {
+            v0 = 3;
+            d = Math.min(d, 8);
+        }
+        int hash = random.nextInt(10000);
+        if (type == 7 && hash % 4 == 3) type = hash % 7; // statt Kakteengarten ein Haus
+        return new House(u0, v0, w, d, height, type, hash);
     }
 
     /** Kampfgleiter: steht auf seinen Kufen, bis ein Spieler einsteigt und ihn fliegt. */
@@ -740,7 +760,6 @@ public class CommonEvents {
                 if (v == -1 && Math.abs(u - door) == 1) set(level, x, BASE + 3, z, stairs(!alt, south, true)); // Vordach
                 else if (v == -1 && u == door) set(level, x, BASE + 3, z, stairs(!alt, south, true));
                 else if (noise == 3) set(level, x, BASE + 1, z, Blocks.BARREL.defaultBlockState());
-                else if (noise == 5) set(level, x, BASE + 1, z, Blocks.POTTED_CACTUS.defaultBlockState());
                 else if (noise == 7) set(level, x, BASE + 1, z, Blocks.DECORATED_POT.defaultBlockState());
                 return;
             }
@@ -832,7 +851,7 @@ public class CommonEvents {
                 set(level, x, y, z, Blocks.CRAFTING_TABLE.defaultBlockState());
             } else if (u == w - 2 && v == 4) {
                 set(level, x, y, z, Blocks.BARREL.defaultBlockState());
-                set(level, x, y + 1, z, Blocks.POTTED_CACTUS.defaultBlockState());
+                set(level, x, y + 1, z, Blocks.LANTERN.defaultBlockState());
             } else if (style == 0 && u == 1 && (v == d - 3 || v == d - 2)) {
                 bed(level, x, y, z, v == d - 2, south);
             } else if (style == 1 && v == d - 2 && u < w - 3) {
@@ -858,9 +877,15 @@ public class CommonEvents {
             if (m == 0) {
                 for (int i = 0; i < 8; i++) set(level, x, y + i, z, Blocks.JUNGLE_LOG.defaultBlockState());
             }
-            if (m <= 3 && (u == 0 || v == 0 || Math.abs(u) == Math.abs(v))) {
-                set(level, x, y + (m == 3 ? 7 : 8), z,
-                        Blocks.JUNGLE_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true));
+            BlockState leaves = Blocks.JUNGLE_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);
+            boolean cross = u == 0 || v == 0;
+            if (m > 0 && ((cross && m <= 2) || (Math.abs(u) == 1 && Math.abs(v) == 1))) {
+                set(level, x, y + 8, z, leaves);
+            }
+            if (cross && m >= 2 && m <= 3) set(level, x, y + 7, z, leaves);
+            if (m == 0) {
+                set(level, x, y + 8, z, leaves);
+                set(level, x, y + 9, z, leaves);
             }
         }
 
@@ -900,12 +925,7 @@ public class CommonEvents {
                     }
                     if (m == 3 && (u == 0 || v == 0)) set(level, x, y, z, Blocks.DECORATED_POT.defaultBlockState());
                 }
-                default -> { // Kakteengarten
-                    if (m == 3) set(level, x, y, z, stairs(false, Direction.NORTH, false));
-                    if (m < 3) set(level, x, BASE, z, Blocks.SAND.defaultBlockState());
-                    if (m < 3 && Math.floorMod(u, 2) == 0 && Math.floorMod(v, 2) == 0) {
-                        set(level, x, y, z, ((u + v) % 4 == 0 ? Blocks.CACTUS : Blocks.DEAD_BUSH).defaultBlockState());
-                    }
+                default -> {
                 }
             }
         }
@@ -930,13 +950,19 @@ public class CommonEvents {
                     }
                     if (door && h <= 9) state = null;
                 } else if (ax == 14 && h <= 12) {          // Wand zwischen Halle und Seitenraeumen
-                    boolean way = Math.abs(dz + 28) <= 1 || Math.abs(dz + 4) <= 1
-                            || Math.abs(dz - 18) <= 1 || Math.abs(dz - 36) <= 1;
+                    boolean way = dz >= -44 && dz < 40 && Math.abs(Math.floorMod(dz + 44, 14) - 7) <= 1;
                     if (!way || h > 4) state = stone;
-                } else if (ax > 14 && h == 12) {           // Decke der Seitenraeume
-                    state = stone;
-                } else if (ax > 14 && h < 12 && (dz == -18 || dz == 6 || dz == 28)) {
-                    if (ax < 23 || ax > 25 || h > 4) state = stone;
+                } else if (ax > 14 && ax <= 42 && dz >= -44 && dz <= 40 && h <= 12) { // 24 Raeume
+                    int k = Math.floorMod(dz + 44, 14) - 7;
+                    boolean cross = k == -7;
+                    boolean vault = dx < 0 && dz < -30 && ax >= 28;
+                    BlockState wall = vault ? metal : stone;
+                    if (h == 12 || ax == 42 || cross) {
+                        state = wall;
+                    } else if (ax == 28) {
+                        boolean opening = vault ? k == 0 && h <= 2 : Math.abs(k) <= 1 && h <= 4;
+                        if (!opening) state = wall;
+                    }
                 } else if (dz == -10 && ax < 14 && h <= 12) { // Tor zum Thronsaal
                     if (ax > 4 || h > 8) state = stone;
                 } else if (ax >= 9 && ax <= 10 && Math.floorMod(dz, 8) <= 1) {
@@ -954,14 +980,16 @@ public class CommonEvents {
             if (ax <= 2 && dz == -35) {
                 for (int h = 3; h <= 8; h++) set(level, x, BASE + h, z, metal);
             }
-            if (ax > 16 && ax < 40) rooms(level, x, z, dx, dz, ax);
+            if (ax > 14 && ax < 42 && dz > -44 && dz < 40 && Math.floorMod(dz + 44, 14) != 0) {
+                rooms(level, x, z, dx, dz, ax);
+            }
             if (ax < 14) hall(level, x, z, dx, dz, ax);
             if (ax == 5 && Math.floorMod(dz, 12) == 0 && Math.abs(dz) <= 36) { // Kronleuchter
                 set(level, x, BASE + 9, z, Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true));
-                for (int h = 10; h < 42; h++) set(level, x, BASE + h, z, Blocks.CHAIN.defaultBlockState());
-            }
-            if (ax == 3 && Math.floorMod(dz, 6) == 0 && dz > -22 && dz < 44) {
-                set(level, x, BASE + 1, z, Blocks.POTTED_CACTUS.defaultBlockState());
+                // Kette endet an der Schraege, nichts ragt nach aussen
+                for (int h = 10; h < 42 && r <= PALACE - h * 6 / 10 - 2; h++) {
+                    set(level, x, BASE + h, z, Blocks.CHAIN.defaultBlockState());
+                }
             }
         }
 
@@ -971,17 +999,17 @@ public class CommonEvents {
             BlockState metal = SandWelt.DARK_METAL.get().defaultBlockState();
             Direction outward = dx > 0 ? Direction.EAST : Direction.WEST;
             int m8 = Math.floorMod(dz, 8);
-            boolean doorway = Math.abs(dz + 28) <= 2 || Math.abs(dz + 4) <= 2
-                    || Math.abs(dz - 18) <= 2 || Math.abs(dz - 36) <= 2;
+            boolean doorway = Math.abs(Math.floorMod(dz + 44, 14) - 7) <= 2;
+            boolean within = Math.abs(dz) <= 40;
             boolean gate = Math.abs(dz + 10) <= 1;
 
             if (ax == 5 || ax == 13) set(level, x, BASE, z, metal);            // Bodenintarsien
             if (ax == 2 && dz > -25) set(level, x, BASE + 1, z, Blocks.ORANGE_CARPET.defaultBlockState());
 
             // Galerie mit Gelaender
-            if (ax >= 12 && !gate) set(level, x, BASE + 13, z, stone);
-            if (ax == 12 && !gate) set(level, x, BASE + 14, z, Blocks.IRON_BARS.defaultBlockState());
-            if (ax == 13 && m8 == 4) set(level, x, BASE + 14, z, Blocks.LANTERN.defaultBlockState());
+            if (ax >= 12 && !gate && within) set(level, x, BASE + 13, z, stone);
+            if (ax == 12 && !gate && within) set(level, x, BASE + 14, z, Blocks.IRON_BARS.defaultBlockState());
+            if (ax == 13 && m8 == 4 && within) set(level, x, BASE + 14, z, Blocks.LANTERN.defaultBlockState());
 
             // Wandbanner und Baenke
             if (ax == 13 && (m8 == 4 || m8 == 5) && !gate) {
@@ -994,7 +1022,7 @@ public class CommonEvents {
             // Saeulenkapitelle
             if ((ax == 8 || ax == 11) && m8 <= 1 && !gate) {
                 set(level, x, BASE + 1, z, metal);
-                set(level, x, BASE + 12, z, stairs(true, ax == 8 ? outward : outward.getOpposite(), true));
+                if (within) set(level, x, BASE + 12, z, stairs(true, ax == 8 ? outward : outward.getOpposite(), true));
             }
             // Feuerschalen
             if (ax == 7 && Math.floorMod(dz, 16) == 4 && !gate) {
@@ -1007,73 +1035,140 @@ public class CommonEvents {
                     set(level, x, BASE + h, z, ax % 3 == 0 ? Blocks.GOLD_BLOCK.defaultBlockState() : metal);
                 }
             }
-            // Brunnen
-            int m = Math.max(ax, Math.abs(dz - 24));
-            if (m <= 4) {
-                set(level, x, BASE + 1, z, m == 4 ? stone : Blocks.WATER.defaultBlockState());
-                if (m == 4 && ax == 4 && Math.abs(dz - 24) == 4) {
-                    set(level, x, BASE + 2, z, Blocks.LANTERN.defaultBlockState());
+        }
+
+        /* Raumarten: 0 Schlafzimmer, 1 Bibliothek, 2 Speisesaal, 3 Wachraum, 4 Lager, 5 Kommandoraum,
+           6 Ruheraum, 7 Kueche, 8 Schatzkammer, 9 Brunnenraum, 10 Safe, 11 Herrschergemach */
+        private static final int[] ROOMS = {
+                0, 1, 2, 0, 3, 4,     10, 0, 5, 6, 0, 3,
+                11, 5, 0, 9, 1, 0,    8, 7, 0, 2, 6, 0};
+
+        /** 24 Raeume: auf jeder Seite zwei Reihen zu je sechs. */
+        private void rooms(WorldGenLevel level, int x, int z, int dx, int dz, int ax) {
+            if (ax == 28) {
+                vaultDoor(level, x, z, dx, dz);
+                return;
+            }
+            int row = ax < 28 ? 0 : 1;
+            int a = ax - (row == 0 ? 15 : 29);              // 0 bis 12 quer durch den Raum
+            int k = Math.floorMod(dz + 44, 14) - 7;         // -6 bis 6 entlang des Raums
+            int room = ROOMS[(dx < 0 ? 0 : 12) + row * 6 + Math.floorDiv(dz + 44, 14)];
+            int y = BASE + 1;
+            if (dx < 0 && dz < -30 && row == 0 && ax == 27 && k == 1) button(level, x, y + 1, z, dx > 0 ? Direction.WEST : Direction.EAST);
+            if (room == 10 && ax == 29 && k == 1) {
+                button(level, x, y + 1, z, Direction.WEST); // Knopf zum Hinausgehen
+                return;
+            }
+            if (a == 6 && k == 0 && room != 9) {
+                set(level, x, BASE + 11, z, Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true));
+            }
+            boolean aisle = Math.abs(k) <= 1 && (a <= 1 || a >= 11);
+            if (aisle) return;
+            if ((a == 0 || a == 12) && Math.abs(k) == 6) set(level, x, y, z, Blocks.LANTERN.defaultBlockState());
+
+            switch (room) {
+                case 0 -> { // Schlafzimmer mit drei Betten
+                    if (a % 4 == 2 && (k == -4 || k == -5)) bed(level, x, y, z, k == -5, Direction.NORTH);
+                    if (a % 4 == 3 && k == -5) {
+                        set(level, x, y, z, Blocks.BARREL.defaultBlockState());
+                        set(level, x, y + 1, z, Blocks.LANTERN.defaultBlockState());
+                    }
+                    if (a % 4 == 2 && (k == -3 || k == -2)) set(level, x, y, z, Blocks.RED_CARPET.defaultBlockState());
+                    if (k == 6 && a >= 2 && a <= 10) set(level, x, y, z, Blocks.BOOKSHELF.defaultBlockState());
+                    if (a == 6 && k == 3) table(level, x, y, z);
                 }
-                if (m <= 1) {
-                    for (int h = 1; h <= (m == 0 ? 4 : 2); h++) set(level, x, BASE + h, z, stone);
-                    if (m == 0) set(level, x, BASE + 5, z, Blocks.SEA_LANTERN.defaultBlockState());
+                case 1 -> { // Bibliothek
+                    if (a % 3 == 1 && Math.abs(k) >= 2) {
+                        for (int h = 0; h < 4; h++) set(level, x, y + h, z, Blocks.BOOKSHELF.defaultBlockState());
+                    }
+                    if (a == 6 && k == 0) set(level, x, y, z, Blocks.LECTERN.defaultBlockState());
+                }
+                case 2 -> { // Speisesaal
+                    if (a >= 3 && a <= 9 && k == 0) table(level, x, y, z);
+                    else if (a >= 3 && a <= 9 && Math.abs(k) == 1) set(level, x, y, z, stairs(true, k > 0 ? Direction.SOUTH : Direction.NORTH, false));
+                    else if (a >= 2 && a <= 10 && Math.abs(k) <= 3) set(level, x, y, z, Blocks.BROWN_CARPET.defaultBlockState());
+                }
+                case 3 -> { // Wachraum
+                    if (a % 3 == 1 && k == -5) {
+                        set(level, x, y, z, Blocks.GRINDSTONE.defaultBlockState());
+                    }
+                    if (a % 2 == 0 && k == 5) {
+                        set(level, x, y, z, Blocks.IRON_BARS.defaultBlockState());
+                        set(level, x, y + 1, z, Blocks.IRON_BARS.defaultBlockState());
+                    }
+                    if (a == 6 && k == 0) table(level, x, y, z);
+                }
+                case 4 -> { // Lager
+                    if (a % 3 == 1 && Math.abs(k) >= 3) {
+                        set(level, x, y, z, Blocks.BARREL.defaultBlockState());
+                        if ((a + k) % 2 == 0) set(level, x, y + 1, z, Blocks.BARREL.defaultBlockState());
+                    }
+                }
+                case 5 -> { // Kommandoraum
+                    if (a >= 4 && a <= 8 && Math.abs(k) <= 2) set(level, x, y, z, Blocks.CARTOGRAPHY_TABLE.defaultBlockState());
+                    if (k == -5 && a % 3 == 0) table(level, x, y, z);
+                }
+                case 6 -> { // Ruheraum
+                    if (a >= 2 && a <= 10 && Math.abs(k) <= 4) {
+                        set(level, x, y, z, ((a + k + 12) % 4 < 2 ? Blocks.ORANGE_CARPET : Blocks.RED_CARPET).defaultBlockState());
+                    }
+                    if (Math.abs(k) == 5 && a >= 3 && a <= 9) set(level, x, y, z, stairs(false, k > 0 ? Direction.SOUTH : Direction.NORTH, false));
+                }
+                case 7 -> { // Kueche
+                    if (k == -6) set(level, x, y, z, (a % 3 == 0 ? Blocks.SMOKER : a % 3 == 1 ? Blocks.BARREL : Blocks.CRAFTING_TABLE).defaultBlockState());
+                    if (k == 4 && a % 4 == 2) set(level, x, y, z, Blocks.CAULDRON.defaultBlockState());
+                    if (k == 0 && a >= 4 && a <= 8) table(level, x, y, z);
+                }
+                case 8 -> { // Schatzkammer
+                    if (Math.abs(a - 6) <= 1 && Math.abs(k) <= 1) set(level, x, y, z, Blocks.GOLD_BLOCK.defaultBlockState());
+                    if (a == 6 && k == 0) set(level, x, y + 1, z, Blocks.GOLD_BLOCK.defaultBlockState());
+                    if (k == -5 && a % 3 == 0) set(level, x, y, z, Blocks.DECORATED_POT.defaultBlockState());
+                }
+                case 9 -> { // der einzige Brunnen
+                    int m = Math.max(Math.abs(a - 6), Math.abs(k));
+                    if (m <= 4) {
+                        set(level, x, y, z, m == 4 ? SandWelt.PALACE_STONE.get().defaultBlockState() : Blocks.WATER.defaultBlockState());
+                        if (m <= 1) {
+                            for (int h = 0; h < (m == 0 ? 4 : 2); h++) set(level, x, y + h, z, SandWelt.PALACE_STONE.get().defaultBlockState());
+                            if (m == 0) set(level, x, y + 4, z, Blocks.SEA_LANTERN.defaultBlockState());
+                        }
+                    }
+                }
+                case 10 -> { // Safe voller Kristallstaub
+                    set(level, x, BASE, z, SandWelt.DARK_METAL.get().defaultBlockState());
+                    if ((a == 11 || a == 7 || a == 3) && Math.floorMod(k, 2) == 0) {
+                        BlockPos pos = new BlockPos(x, y, z);
+                        level.setBlock(pos, Blocks.CHEST.defaultBlockState(), 2);
+                        RandomizableContainerBlockEntity.setLootTable(level, level.getRandom(), pos,
+                                new ResourceLocation(SandWelt.ID, "chests/safe"));
+                    }
+                }
+                default -> { // Herrschergemach
+                    if ((a == 5 || a == 6) && (k == -4 || k == -5)) bed(level, x, y, z, k == -5, Direction.NORTH);
+                    if ((a == 4 || a == 7) && k == -5) {
+                        set(level, x, y, z, Blocks.GOLD_BLOCK.defaultBlockState());
+                        set(level, x, y + 1, z, Blocks.LANTERN.defaultBlockState());
+                    }
+                    if (a >= 4 && a <= 7 && k >= -3 && k <= 2) set(level, x, y, z, Blocks.RED_CARPET.defaultBlockState());
+                    if (k == 6 && a >= 2 && a <= 10) set(level, x, y, z, Blocks.BOOKSHELF.defaultBlockState());
+                    if (a == 10 && k == -4) table(level, x, y, z);
                 }
             }
         }
 
-        /** Acht verschieden eingerichtete Raeume, je vier pro Seite. */
-        private void rooms(WorldGenLevel level, int x, int z, int dx, int dz, int ax) {
-            if (dz == -18 || dz == 6 || dz == 28 || dz < -38 || dz > 40) return;
-            int room = (dz < -18 ? 0 : dz < 6 ? 1 : dz < 28 ? 2 : 3) + (dx < 0 ? 0 : 4);
-            int mid = dz < -18 ? -28 : dz < 6 ? -6 : dz < 28 ? 17 : 34;
-            int m = Math.abs(dz - mid);
-            int y = BASE + 1;
-            if (ax == 24 && m == 0) {
-                set(level, x, BASE + 11, z, Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true));
-            }
-            if ((ax == 17 || ax == 38) && m == 8) set(level, x, y, z, Blocks.LANTERN.defaultBlockState());
-            if ((ax == 18 || ax == 37) && m == 8) set(level, x, y, z, Blocks.POTTED_CACTUS.defaultBlockState());
-            if ((ax == 17 || ax == 38) && m == 6) set(level, x, y, z, Blocks.DECORATED_POT.defaultBlockState());
-            switch (room) {
-                case 0 -> { // Lager
-                    if (ax % 4 == 0 && m % 4 >= 2) set(level, x, y, z, Blocks.BARREL.defaultBlockState());
-                }
-                case 1 -> { // Bibliothek
-                    if (ax % 5 == 0 && m >= 3 && m <= 8) {
-                        for (int h = 0; h < 3; h++) set(level, x, y + h, z, Blocks.BOOKSHELF.defaultBlockState());
-                    }
-                }
-                case 2 -> { // Speisesaal
-                    if (ax >= 21 && ax <= 31 && m == 0) table(level, x, y, z);
-                    else if (ax >= 20 && ax <= 32 && m <= 3) set(level, x, y, z, Blocks.BROWN_CARPET.defaultBlockState());
-                }
-                case 3 -> { // Wachraum
-                    if (ax == 36 && m % 2 == 0 && m < 8) {
-                        set(level, x, y, z, Blocks.IRON_BARS.defaultBlockState());
-                        set(level, x, y + 1, z, Blocks.IRON_BARS.defaultBlockState());
-                    }
-                    if (ax == 22 && m <= 2) table(level, x, y, z);
-                }
-                case 4 -> { // Kommandoraum
-                    if (ax >= 23 && ax <= 27 && m <= 2) set(level, x, y, z, Blocks.CARTOGRAPHY_TABLE.defaultBlockState());
-                    if (ax == 34 && m % 3 == 0 && m < 8) table(level, x, y, z);
-                }
-                case 5 -> { // Ruheraum
-                    if (ax >= 20 && ax <= 32 && m <= 6) {
-                        set(level, x, y, z, ((ax + m) % 4 < 2 ? Blocks.ORANGE_CARPET : Blocks.RED_CARPET).defaultBlockState());
-                    }
-                }
-                case 6 -> { // Schatzkammer
-                    if (ax == 34 && m <= 1) set(level, x, y, z, Blocks.GOLD_BLOCK.defaultBlockState());
-                    if (ax == 30 && m == 3) chest(level, x, y, z);
-                }
-                default -> { // Innengarten
-                    if (ax >= 20 && ax <= 30 && m <= 5) {
-                        set(level, x, BASE, z, Blocks.SAND.defaultBlockState());
-                        if (ax % 4 == 0 && m % 3 == 0) set(level, x, y, z, Blocks.CACTUS.defaultBlockState());
-                    }
-                }
-            }
+        /** Eiserne Tresortuer mit Knopf auf beiden Seiten. */
+        private void vaultDoor(WorldGenLevel level, int x, int z, int dx, int dz) {
+            if (dx > 0 || dz >= -30) return;
+            int k = Math.floorMod(dz + 44, 14) - 7;
+            if (k != 0) return;
+            BlockState door = Blocks.IRON_DOOR.defaultBlockState().setValue(DoorBlock.FACING, Direction.WEST);
+            set(level, x, BASE + 1, z, door);
+            set(level, x, BASE + 2, z, door.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER));
+        }
+
+        private static void button(WorldGenLevel level, int x, int y, int z, Direction facing) {
+            set(level, x, y, z, Blocks.STONE_BUTTON.defaultBlockState()
+                    .setValue(ButtonBlock.FACE, AttachFace.WALL).setValue(ButtonBlock.FACING, facing));
         }
 
         // ---------- Hoehle in einer vorhandenen Klippe ----------

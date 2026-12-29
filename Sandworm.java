@@ -4,6 +4,9 @@ import de.sandwelt.SandWelt;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -44,6 +47,10 @@ public class Sandworm extends Monster {
             SynchedEntityData.defineId(Sandworm.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Integer> EMERGE =
             SynchedEntityData.defineId(Sandworm.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> BURROW =
+            SynchedEntityData.defineId(Sandworm.class, EntityDataSerializers.INT);
+    private static final String STORED = "sandwelt_worms";
+    private boolean wasRidden;
     private static final EntityDataAccessor<Boolean> TAMED =
             SynchedEntityData.defineId(Sandworm.class, EntityDataSerializers.BOOLEAN);
 
@@ -158,6 +165,7 @@ public class Sandworm extends Monster {
         entityData.define(SIZE, 1f);
         entityData.define(EMERGE, 0);
         entityData.define(TAMED, false);
+        entityData.define(BURROW, 0);
     }
 
     // ---------- Groesse ----------
@@ -208,11 +216,13 @@ public class Sandworm extends Monster {
 
     // ---------- Auftauchen ----------
     public boolean isEmerging() {
-        return entityData.get(EMERGE) > 0;
+        return entityData.get(EMERGE) > 0 || entityData.get(BURROW) > 0;
     }
 
     /** 1 = noch ganz im Sand, 0 = fertig aufgetaucht */
     public float getEmergeProgress(float partialTick) {
+        int sinking = entityData.get(BURROW);
+        if (sinking > 0) return Math.min(1f, 1f - (sinking - partialTick) / 40f);
         int left = entityData.get(EMERGE);
         if (left <= 0) return 0f;
         return Math.max(0f, (left - partialTick) / EMERGE_TIME);
@@ -258,6 +268,8 @@ public class Sandworm extends Monster {
         if (level().isClientSide && !isEmerging() && tickCount % 2 == 0) dust();
         if (!(level() instanceof ServerLevel server)) return;
         float size = getWormSize();
+
+        if (ride(server, size)) return;
 
         int emerge = entityData.get(EMERGE);
         if (emerge > 0) {
@@ -368,6 +380,100 @@ public class Sandworm extends Monster {
     @Nullable
     public LivingEntity getControllingPassenger() {
         return getFirstPassenger() instanceof Player player ? player : null;
+    }
+
+    /** Begleiter aufsteigen lassen und nach dem Absteigen im Sand versinken. true = versinkt gerade. */
+    private boolean ride(ServerLevel server, float size) {
+        int burrow = entityData.get(BURROW);
+        if (burrow > 0) {
+            getNavigation().stop();
+            sand(server, getX(), getY() + 0.2, getZ(), (int) (30 * Math.min(3f, size)), 1.8 * size);
+            entityData.set(BURROW, burrow - 1);
+            if (burrow == 1) store();
+            return true;
+        }
+        if (getControllingPassenger() instanceof Player rider) {
+            wasRidden = true;
+            if (tickCount % 10 == 0) {
+                for (DesertNomad nomad : server.getEntitiesOfClass(DesertNomad.class, getBoundingBox().inflate(32))) {
+                    if (nomad.follows(rider) && !nomad.isPassenger() && !nomad.isBaby()) nomad.startRiding(this);
+                }
+            }
+        } else if (wasRidden) {
+            wasRidden = false;
+            Player master = owner == null ? null : server.getPlayerByUUID(owner);
+            if (isTamed() && master != null && master.isAlive()) {
+                ejectPassengers();
+                entityData.set(BURROW, 40);
+                master.displayClientMessage(Component.literal("Dein Wurm taucht ab. Rufe ihn mit dem Wurmhaken."), true);
+            }
+        }
+        return false;
+    }
+
+    private void store() {
+        Player master = owner == null ? null : level().getPlayerByUUID(owner);
+        if (master == null) return;
+        CompoundTag keep = master.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        ListTag worms = keep.getList(STORED, Tag.TAG_COMPOUND);
+        CompoundTag worm = new CompoundTag();
+        worm.putFloat("Size", getWormSize());
+        worm.putFloat("Health", getHealth());
+        worms.add(worm);
+        keep.put(STORED, worms);
+        master.getPersistentData().put(Player.PERSISTED_NBT_TAG, keep);
+        discard();
+    }
+
+    /** Holt den zuletzt abgetauchten Wurm vor dem Spieler aus dem Boden. */
+    public static boolean summonStored(ServerPlayer player) {
+        CompoundTag keep = player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        ListTag worms = keep.getList(STORED, Tag.TAG_COMPOUND);
+        if (worms.isEmpty()) return false;
+        CompoundTag data = worms.getCompound(worms.size() - 1);
+        ServerLevel level = player.serverLevel();
+        Sandworm worm = SandWelt.SANDWORM.get().create(level);
+        if (worm == null) return false;
+        Vec3 spot = player.position().add(Vec3.directionFromRotation(0f, player.getYRot())
+                .scale(5 + 2 * data.getFloat("Size")));
+        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(spot.x), (int) Math.floor(spot.z));
+        worm.moveTo(spot.x, y, spot.z, player.getYRot(), 0f);
+        worm.applySize(data.getFloat("Size"));
+        worm.setHealth(data.getFloat("Health"));
+        worm.owner = player.getUUID();
+        worm.entityData.set(TAMED, true);
+        worm.entityData.set(EMERGE, EMERGE_TIME);
+        level.addFreshEntity(worm);
+        worms.remove(worms.size() - 1);
+        keep.put(STORED, worms);
+        player.getPersistentData().put(Player.PERSISTED_NBT_TAG, keep);
+        return true;
+    }
+
+    @Override
+    protected boolean canAddPassenger(Entity passenger) {
+        if (passenger instanceof Player) return getPassengers().isEmpty();
+        return getPassengers().size() < 10 && getFirstPassenger() instanceof Player;
+    }
+
+    @Override
+    protected void positionRider(Entity passenger, Entity.MoveFunction move) {
+        int index = getPassengers().indexOf(passenger);
+        if (index <= 0) {
+            super.positionRider(passenger, move);
+            return;
+        }
+        float size = getWormSize();
+        Vec3 back = Vec3.directionFromRotation(0f, yBodyRot).scale(-(1.5 + index * 1.3) * Math.max(1f, size * 0.7f));
+        move.accept(passenger, getX() + back.x, getY() + 2.9 * size, getZ() + back.z);
+    }
+
+    @Override
+    public Vec3 getDismountLocationForPassenger(LivingEntity passenger) {
+        Vec3 side = Vec3.directionFromRotation(0f, getYRot() + 90f).scale(2.5 * getWormSize() + 1);
+        Vec3 spot = position().add(side);
+        int y = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(spot.x), (int) Math.floor(spot.z));
+        return new Vec3(spot.x, y, spot.z);
     }
 
     @Override

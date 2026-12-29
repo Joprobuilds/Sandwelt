@@ -184,6 +184,10 @@ write(f"{D}/loot_tables/chests/safe.json", {"type": "minecraft:chest", "pools": 
     {"rolls": {"min": 8, "max": 14}, "entries": [
         {"type": "minecraft:item", "name": f"{M}:energy_dust", "functions": [
             {"function": "minecraft:set_count", "count": {"min": 8, "max": 24}}]}]}]})
+write(f"{D}/loot_tables/chests/bread.json", {"type": "minecraft:chest", "pools": [
+    {"rolls": {"min": 4, "max": 8}, "entries": [
+        {"type": "minecraft:item", "name": "minecraft:bread", "functions": [
+            {"function": "minecraft:set_count", "count": {"min": 1, "max": 4}}]}]}]})
 write(f"{D}/loot_tables/chests/harvester.json", {"type": "minecraft:chest", "pools": [
     {"rolls": {"min": 3, "max": 6}, "entries": [
         {"type": "minecraft:item", "name": f"{M}:energy_dust", "weight": 5, "functions": [

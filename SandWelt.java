@@ -123,6 +123,9 @@ public class SandWelt {
                         player.getCooldowns().addCooldown(this, 30);
                         return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide);
                     }
+                    if (player instanceof net.minecraft.server.level.ServerPlayer master && Sandworm.summonStored(master)) {
+                        return InteractionResultHolder.consume(player.getItemInHand(hand));
+                    }
                     return super.use(level, player, hand);
                 }
             });

@@ -5,6 +5,12 @@ import de.sandwelt.entity.DesertNomad;
 import de.sandwelt.entity.DesertSoldier;
 import de.sandwelt.entity.Sandworm;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.PlayerRideableJumping;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.entity.projectile.FireworkRocketEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.ListTag;
@@ -395,7 +401,49 @@ public class CommonEvents {
     }
 
     /** Kampfgleiter: steht auf seinen Kufen, bis ein Spieler einsteigt und ihn fliegt. */
-    public static class Ornithopter extends PathfinderMob {
+    public static class Ornithopter extends PathfinderMob implements PlayerRideableJumping {
+        private int rocketCooldown;
+
+        // Leertaste: Minecraft meldet sie wie einen Pferdesprung an das Fahrzeug
+        @Override
+        public void onPlayerJump(int power) {
+        }
+
+        @Override
+        public boolean canJump() {
+            return isVehicle();
+        }
+
+        @Override
+        public void handleStartJump(int power) {
+            if (rocketCooldown > 0 || !(getControllingPassenger() instanceof Player pilot)) return;
+            rocketCooldown = 25;
+            Vec3 look = pilot.getLookAngle();
+            Vec3 side = Vec3.directionFromRotation(0f, pilot.getYRot() + 90f).scale(3.5);
+            for (int s = -1; s <= 1; s += 2) {
+                ItemStack stack = new ItemStack(net.minecraft.world.item.Items.FIREWORK_ROCKET);
+                CompoundTag fireworks = stack.getOrCreateTagElement("Fireworks");
+                ListTag explosions = new ListTag();
+                for (int i = 0; i < 3; i++) {
+                    CompoundTag boom = new CompoundTag();
+                    boom.putByte("Type", (byte) 1);
+                    boom.putIntArray("Colors", new int[]{0xFF5A1E, 0xFFC040});
+                    explosions.add(boom);
+                }
+                fireworks.put("Explosions", explosions);
+                fireworks.putByte("Flight", (byte) 2);
+                Vec3 from = position().add(look.scale(5)).add(side.scale(s)).add(0, 2.0, 0);
+                FireworkRocketEntity rocket = new FireworkRocketEntity(level(), stack, pilot, from.x, from.y, from.z, true);
+                rocket.shoot(look.x, look.y, look.z, 2.2f, 1f);
+                level().addFreshEntity(rocket);
+            }
+            playSound(SoundEvents.FIREWORK_ROCKET_LAUNCH, 3f, 0.7f);
+        }
+
+        @Override
+        public void handleStopJump() {
+        }
+
         public Ornithopter(EntityType<? extends Ornithopter> type, Level level) {
             super(type, level);
         }
@@ -440,6 +488,7 @@ public class CommonEvents {
         public void tick() {
             super.tick();
             setNoGravity(isVehicle());
+            if (rocketCooldown > 0) rocketCooldown--;
             if (isVehicle() && !onGround() && tickCount % 5 == 0) {
                 playSound(SoundEvents.PHANTOM_FLAP, 0.8f, 1.8f);
             }
@@ -878,15 +927,11 @@ public class CommonEvents {
                 for (int i = 0; i < 8; i++) set(level, x, y + i, z, Blocks.JUNGLE_LOG.defaultBlockState());
             }
             BlockState leaves = Blocks.JUNGLE_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);
-            boolean cross = u == 0 || v == 0;
-            if (m > 0 && ((cross && m <= 2) || (Math.abs(u) == 1 && Math.abs(v) == 1))) {
-                set(level, x, y + 8, z, leaves);
-            }
-            if (cross && m >= 2 && m <= 3) set(level, x, y + 7, z, leaves);
-            if (m == 0) {
-                set(level, x, y + 8, z, leaves);
-                set(level, x, y + 9, z, leaves);
-            }
+            int au = Math.abs(u), av = Math.abs(v);
+            boolean arm = u == 0 || v == 0 || au == av;
+            if (m <= 3 && arm) set(level, x, y + (m == 3 ? 7 : 8), z, leaves);
+            if (m == 2 && arm) set(level, x, y + 7, z, leaves);
+            if (Math.abs(au - av) == 1 && Math.min(au, av) >= 1 && m <= 3) set(level, x, y + (m == 3 ? 7 : 8), z, leaves);
         }
 
         /** Freie Plaetze: Brunnen, Marktstand, Palme oder Kakteengarten. */
@@ -963,6 +1008,11 @@ public class CommonEvents {
                         boolean opening = vault ? k == 0 && h <= 2 : Math.abs(k) <= 1 && h <= 4;
                         if (!opening) state = wall;
                     }
+                } else if (ax == 14 && h <= 18 && dz >= -30 && dz <= 40) {      // obere Etage: Wand zur Halle
+                    if (Math.abs(Math.floorMod(dz + 44, 14) - 7) > 1 || h > 15) state = stone;
+                } else if (ax > 14 && ax <= 38 && dz >= -30 && dz <= 40 && h > 12 && h <= 18) {
+                    int k = Math.floorMod(dz + 44, 14) - 7;
+                    if (h == 18 || ax == 38 || k == -7 || (ax == 28 && (Math.abs(k) > 1 || h > 15))) state = stone;
                 } else if (dz == -10 && ax < 14 && h <= 12) { // Tor zum Thronsaal
                     if (ax > 4 || h > 8) state = stone;
                 } else if (ax >= 9 && ax <= 10 && Math.floorMod(dz, 8) <= 1) {
@@ -982,6 +1032,9 @@ public class CommonEvents {
             }
             if (ax > 14 && ax < 42 && dz > -44 && dz < 40 && Math.floorMod(dz + 44, 14) != 0) {
                 rooms(level, x, z, dx, dz, ax);
+            }
+            if (ax > 14 && ax < 38 && ax != 28 && dz > -30 && dz < 40 && Math.floorMod(dz + 44, 14) != 0) {
+                upperRooms(level, x, z, dx, dz, ax);
             }
             if (ax < 14) hall(level, x, z, dx, dz, ax);
             if (ax == 5 && Math.floorMod(dz, 12) == 0 && Math.abs(dz) <= 36) { // Kronleuchter
@@ -1006,17 +1059,32 @@ public class CommonEvents {
             if (ax == 5 || ax == 13) set(level, x, BASE, z, metal);            // Bodenintarsien
             if (ax == 2 && dz > -25) set(level, x, BASE + 1, z, Blocks.ORANGE_CARPET.defaultBlockState());
 
+            // Treppe in die obere Etage
+            boolean stairwell = dz >= 20 && dz <= 31;
+            boolean bridge = Math.abs(dz + 10) <= 1;
+            if (ax >= 12 && stairwell) {
+                int step = 32 - dz;
+                set(level, x, BASE + step, z, stairs(true, Direction.NORTH, false));
+                for (int h = 1; h < step; h++) {
+                    if (!(ax == 13 && doorway && h <= 4)) set(level, x, BASE + h, z, stone);
+                }
+            }
             // Galerie mit Gelaender
-            if (ax >= 12 && !gate && within) set(level, x, BASE + 13, z, stone);
-            if (ax == 12 && !gate && within) set(level, x, BASE + 14, z, Blocks.IRON_BARS.defaultBlockState());
-            if (ax == 13 && m8 == 4 && within) set(level, x, BASE + 14, z, Blocks.LANTERN.defaultBlockState());
+            if (ax >= 12 && !stairwell && within) set(level, x, BASE + 12, z, stone);
+            if (ax == 12 && !stairwell && !bridge && within) set(level, x, BASE + 13, z, Blocks.IRON_BARS.defaultBlockState());
+            if (ax == 13 && m8 == 4 && within && !stairwell) set(level, x, BASE + 13, z, Blocks.LANTERN.defaultBlockState());
+            // Bruecke quer ueber die Halle
+            if (bridge && ax < 12) {
+                set(level, x, BASE + 12, z, stone);
+                if (dz != -10) set(level, x, BASE + 13, z, Blocks.IRON_BARS.defaultBlockState());
+            }
 
             // Wandbanner und Baenke
-            if (ax == 13 && (m8 == 4 || m8 == 5) && !gate) {
+            if (ax == 13 && (m8 == 4 || m8 == 5) && !gate && !stairwell) {
                 set(level, x, BASE + 8, z, Blocks.RED_WALL_BANNER.defaultBlockState()
                         .setValue(WallBannerBlock.FACING, outward.getOpposite()));
             }
-            if (ax == 12 && m8 >= 3 && m8 <= 5 && !doorway && !gate) {
+            if (ax == 12 && m8 >= 3 && m8 <= 5 && !doorway && !gate && !stairwell) {
                 set(level, x, BASE + 1, z, stairs(true, outward, false));
             }
             // Saeulenkapitelle
@@ -1035,6 +1103,43 @@ public class CommonEvents {
                     set(level, x, BASE + h, z, ax % 3 == 0 ? Blocks.GOLD_BLOCK.defaultBlockState() : metal);
                 }
             }
+        }
+
+        /** Obere Etage: abwechselnd Bueros und Ausruestungsraeume. */
+        private void upperRooms(WorldGenLevel level, int x, int z, int dx, int dz, int ax) {
+            int a = ax - (ax < 28 ? 15 : 29);
+            int k = Math.floorMod(dz + 44, 14) - 7;
+            int room = Math.floorDiv(dz + 44, 14) + (ax < 28 ? 0 : 1) + (dx < 0 ? 0 : 1);
+            int y = BASE + 13;
+            if (a == 4 && k == 0) set(level, x, BASE + 17, z, Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true));
+            if (Math.abs(k) <= 1 && (a <= 1 || a >= (ax < 28 ? 11 : 7))) return;
+            if (room % 2 == 0) { // Buero
+                if ((a == 3 || a == 7) && Math.abs(k) == 4) table(level, x, y, z);
+                if ((a == 3 || a == 7) && Math.abs(k) == 3) {
+                    set(level, x, y, z, stairs(true, k > 0 ? Direction.NORTH : Direction.SOUTH, false));
+                }
+                if (Math.abs(k) == 6 && a >= 1 && a <= 7) {
+                    set(level, x, y, z, Blocks.BOOKSHELF.defaultBlockState());
+                    set(level, x, y + 1, z, Blocks.BOOKSHELF.defaultBlockState());
+                }
+                if (a == 5 && k == 0) set(level, x, y, z, Blocks.LECTERN.defaultBlockState());
+            } else { // Ausruestungsraum
+                if ((a == 2 || a == 4 || a == 6) && Math.abs(k) == 5) armorStand(level, x, y, z, k > 0 ? 180f : 0f);
+                if (Math.abs(k) == 6 && a % 2 == 0) set(level, x, y, z, Blocks.BARREL.defaultBlockState());
+                if (a == 4 && k == 2) set(level, x, y, z, Blocks.GRINDSTONE.defaultBlockState());
+                if (a == 4 && k == -2) set(level, x, y, z, Blocks.SMITHING_TABLE.defaultBlockState());
+            }
+        }
+
+        private static void armorStand(WorldGenLevel level, int x, int y, int z, float yaw) {
+            ArmorStand stand = EntityType.ARMOR_STAND.create(level.getLevel());
+            if (stand == null) return;
+            stand.moveTo(x + 0.5, y, z + 0.5, yaw, 0f);
+            stand.setItemSlot(EquipmentSlot.HEAD, new ItemStack(SandWelt.BLACK_HELMET.get()));
+            stand.setItemSlot(EquipmentSlot.CHEST, new ItemStack(SandWelt.BLACK_CHEST.get()));
+            stand.setItemSlot(EquipmentSlot.LEGS, new ItemStack(SandWelt.BLACK_LEGS.get()));
+            stand.setItemSlot(EquipmentSlot.FEET, new ItemStack(SandWelt.BLACK_BOOTS.get()));
+            level.addFreshEntity(stand);
         }
 
         /* Raumarten: 0 Schlafzimmer, 1 Bibliothek, 2 Speisesaal, 3 Wachraum, 4 Lager, 5 Kommandoraum,
@@ -1182,7 +1287,15 @@ public class CommonEvents {
                 set(level, x, 96, z, red);
                 for (int h = 1; h <= roof; h++) set(level, x, 96 + h, z, air);
                 if (ax >= 7 && ax <= 10 && az >= 7 && az <= 10) set(level, x, 97, z, Blocks.BROWN_CARPET.defaultBlockState());
-                if (ax == 11 && az == 8) set(level, x, 97, z, Blocks.BARREL.defaultBlockState());
+                if ((ax == 11 && az == 8) || (ax == 3 && az == 11)) {
+                    BlockPos pos = new BlockPos(x, 97, z);
+                    level.setBlock(pos, Blocks.BARREL.defaultBlockState(), 2);
+                    RandomizableContainerBlockEntity.setLootTable(level, level.getRandom(), pos,
+                            new ResourceLocation(SandWelt.ID, "chests/bread"));
+                    ItemFrame frame = new ItemFrame(level.getLevel(), pos.above(), Direction.UP);
+                    frame.setItem(new ItemStack(net.minecraft.world.item.Items.BREAD), false);
+                    level.addFreshEntity(frame);
+                }
                 if (ax == 8 && az == 11) set(level, x, 97, z, Blocks.LANTERN.defaultBlockState());
                 if (dx == 0 && dz == 0) set(level, x, 97, z, Blocks.CAMPFIRE.defaultBlockState());
                 if (ax == 6 && az == 6) {

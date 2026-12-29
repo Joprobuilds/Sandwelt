@@ -67,6 +67,17 @@ public class DesertNomad extends PathfinderMob {
         super.onSyncedDataUpdated(key);
     }
 
+    public boolean follows(Player player) {
+        return player.getUUID().equals(leader);
+    }
+
+    /** Aussehen: 0-2 Krieger, 3-5 Frauen, 6-8 Maenner; aus der ID berechnet, also auf beiden Seiten gleich. */
+    public int look() {
+        if (hasCustomName()) return Math.floorMod(getUUID().hashCode(), 3);
+        if (isBaby()) return 3 + Math.floorMod(getUUID().hashCode(), 6);
+        return Math.floorMod(getUUID().hashCode(), 9);
+    }
+
     /** 0 = Nomade, 1 = Anfuehrer, 2 = Kind */
     public int role() {
         return chief ? 1 : isBaby() ? 2 : 0;
@@ -75,6 +86,8 @@ public class DesertNomad extends PathfinderMob {
     public void applyRole(int role) {
         if (role == 1) {
             chief = true;
+            setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(SandWelt.BONE_DAGGER.get()));
+            setDropChance(EquipmentSlot.MAINHAND, 0f);
             getAttribute(Attributes.MAX_HEALTH).setBaseValue(120);
             getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(10);
             setHealth(getMaxHealth());
@@ -190,8 +203,10 @@ public class DesertNomad extends PathfinderMob {
     @Override
     public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance difficulty, MobSpawnType reason,
                                         @Nullable SpawnGroupData data, @Nullable CompoundTag tag) {
-        setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(SandWelt.BONE_DAGGER.get()));
-        setDropChance(EquipmentSlot.MAINHAND, 0f);
+        if (look() < 3) { // nur die Krieger tragen einen Dolch
+            setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(SandWelt.BONE_DAGGER.get()));
+            setDropChance(EquipmentSlot.MAINHAND, 0f);
+        }
         return super.finalizeSpawn(level, difficulty, reason, data, tag);
     }
 

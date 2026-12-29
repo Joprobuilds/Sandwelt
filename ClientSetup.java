@@ -5,6 +5,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import de.sandwelt.CommonEvents;
 import de.sandwelt.SandWelt;
+import de.sandwelt.entity.DesertNomad;
+import de.sandwelt.entity.DesertSoldier;
+import net.minecraft.client.model.VillagerModel;
+import net.minecraft.client.model.geom.ModelLayers;
+import net.minecraft.client.renderer.entity.VillagerRenderer;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.client.model.HierarchicalModel;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelLayerLocation;
@@ -45,23 +52,100 @@ public class ClientSetup {
 
     @SubscribeEvent
     public static void renderers(EntityRenderersEvent.RegisterRenderers event) {
-        event.registerEntityRenderer(SandWelt.SOLDIER.get(), ctx -> humanoid(ctx, SOLDIER, "desert_soldier"));
-        event.registerEntityRenderer(SandWelt.NOMAD.get(), ctx -> humanoid(ctx, NOMAD, "desert_nomad"));
+        event.registerEntityRenderer(SandWelt.SOLDIER.get(), SoldierRenderer::new);
+        event.registerEntityRenderer(SandWelt.NOMAD.get(), NomadRenderer::new);
+        event.registerEntityRenderer(EntityType.VILLAGER, TownsfolkRenderer::new);
         event.registerEntityRenderer(SandWelt.SANDWORM.get(), SandwormRenderer::new);
         event.registerEntityRenderer(SandWelt.ORNITHOPTER.get(), OrnithopterRenderer::new);
         event.registerEntityRenderer(SandWelt.WARLORD.get(), WarlordRenderer::new);
     }
 
-    private static <T extends Mob> HumanoidMobRenderer<T, HumanoidModel<T>> humanoid(
-            EntityRendererProvider.Context context, ModelLayerLocation layer, String name) {
-        ResourceLocation texture = new ResourceLocation(SandWelt.ID, "textures/entity/" + name + ".png");
-        return new HumanoidMobRenderer<T, HumanoidModel<T>>(
-                context, new HumanoidModel<T>(context.bakeLayer(layer)), 0.5f) {
-            @Override
-            public ResourceLocation getTextureLocation(T entity) {
-                return texture;
+    private static ResourceLocation skin(String name) {
+        return new ResourceLocation(SandWelt.ID, "textures/entity/" + name + ".png");
+    }
+
+    /** Zwei Varianten: offenes Gesicht mit Kamm oder geschlossener Kampfhelm. */
+    private static class SoldierRenderer extends HumanoidMobRenderer<DesertSoldier, HumanoidModel<DesertSoldier>> {
+        SoldierRenderer(EntityRendererProvider.Context context) {
+            super(context, new SoldierModel(context.bakeLayer(SOLDIER)), 0.5f);
+        }
+
+        private static boolean closed(DesertSoldier soldier) {
+            return (soldier.getUUID().getLeastSignificantBits() & 1L) == 1L;
+        }
+
+        @Override
+        public ResourceLocation getTextureLocation(DesertSoldier soldier) {
+            return skin(closed(soldier) ? "desert_soldier_1" : "desert_soldier");
+        }
+    }
+
+    private static class SoldierModel extends HumanoidModel<DesertSoldier> {
+        SoldierModel(ModelPart root) {
+            super(root);
+        }
+
+        @Override
+        public void setupAnim(DesertSoldier soldier, float a, float b, float c, float d, float e) {
+            super.setupAnim(soldier, a, b, c, d, e);
+            boolean closed = SoldierRenderer.closed(soldier);
+            head.getChild("crest").visible = !closed;
+            head.getChild("filter").visible = closed;
+            body.getChild("collar").visible = closed;
+        }
+    }
+
+    private static class NomadRenderer extends HumanoidMobRenderer<DesertNomad, HumanoidModel<DesertNomad>> {
+        NomadRenderer(EntityRendererProvider.Context context) {
+            super(context, new NomadModel(context.bakeLayer(NOMAD)), 0.5f);
+        }
+
+        @Override
+        public ResourceLocation getTextureLocation(DesertNomad nomad) {
+            return skin("nomad_" + nomad.look());
+        }
+    }
+
+    private static class NomadModel extends HumanoidModel<DesertNomad> {
+        NomadModel(ModelPart root) {
+            super(root);
+        }
+
+        @Override
+        public void setupAnim(DesertNomad nomad, float a, float b, float c, float d, float e) {
+            super.setupAnim(nomad, a, b, c, d, e);
+            int look = nomad.look();
+            head.getChild("scarf").visible = look < 3;
+            body.getChild("cape").visible = look < 3;
+            head.getChild("hair").visible = look >= 3 && look < 6;
+            head.getChild("beard").visible = look >= 6 && !nomad.isBaby();
+        }
+    }
+
+    /** In der Wuestenwelt tragen Dorfbewohner Gewand und Turban, sonst sehen sie aus wie immer. */
+    private static class TownsfolkRenderer extends VillagerRenderer {
+        private final MobRenderer<Villager, VillagerModel<Villager>> desert;
+
+        TownsfolkRenderer(EntityRendererProvider.Context context) {
+            super(context);
+            desert = new MobRenderer<Villager, VillagerModel<Villager>>(
+                    context, new VillagerModel<>(context.bakeLayer(ModelLayers.VILLAGER)), 0.5f) {
+                @Override
+                public ResourceLocation getTextureLocation(Villager villager) {
+                    return skin("townsfolk_" + (villager.getUUID().getLeastSignificantBits() & 1L));
+                }
+            };
+        }
+
+        @Override
+        public void render(Villager villager, float yaw, float partialTick, PoseStack pose,
+                           MultiBufferSource buffers, int light) {
+            if (villager.level().dimension() == SandWelt.DESERT_PLANET) {
+                desert.render(villager, yaw, partialTick, pose, buffers, light);
+            } else {
+                super.render(villager, yaw, partialTick, pose, buffers, light);
             }
-        };
+        }
     }
 
     /** Mensch mit zusaetzlichen 3D-Teilen. */
@@ -83,11 +167,19 @@ public class ClientSetup {
                     CubeListBuilder.create().texOffs(20, 32).addBox(-4, -3.5f, -3, 6, 4, 5), PartPose.ZERO);
             leftArm.addOrReplaceChild("pauldron",
                     CubeListBuilder.create().texOffs(20, 32).mirror().addBox(-2, -3.5f, -3, 6, 4, 5), PartPose.ZERO);
+            head.addOrReplaceChild("filter",
+                    CubeListBuilder.create().texOffs(0, 32).addBox(-2, -2.8f, -5.5f, 4, 3, 2), PartPose.ZERO);
+            body.addOrReplaceChild("collar",
+                    CubeListBuilder.create().texOffs(24, 44).addBox(-4.5f, -1.6f, -3, 9, 3, 6), PartPose.ZERO);
             body.addOrReplaceChild("pack",
                     CubeListBuilder.create().texOffs(0, 52).addBox(-3, 1, 2, 6, 8, 3), PartPose.ZERO);
         } else {
             head.addOrReplaceChild("scarf",
                     CubeListBuilder.create().texOffs(24, 44).addBox(-4.5f, -3, -4.6f, 9, 3, 9), PartPose.ZERO);
+            head.addOrReplaceChild("hair",
+                    CubeListBuilder.create().texOffs(24, 32).addBox(-4.5f, -6, 3.2f, 9, 10, 2), PartPose.ZERO);
+            head.addOrReplaceChild("beard",
+                    CubeListBuilder.create().texOffs(46, 32).addBox(-3, -2.2f, -5, 6, 5, 2), PartPose.ZERO);
             body.addOrReplaceChild("cape",
                     CubeListBuilder.create().texOffs(0, 32).addBox(-4.5f, 0, 0, 9, 19, 1),
                     PartPose.offsetAndRotation(0, 0, 2.2f, 0.12f, 0, 0));

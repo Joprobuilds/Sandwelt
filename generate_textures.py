@@ -168,7 +168,7 @@ def box(img, k, u, v, w, h, d, c):
 
 # Getragene Ruestungen (4-fache Aufloesung)
 for prefix, main, accent, glow in [("black", (30, 30, 38), (110, 115, 138), (190, 40, 40)),
-                                   ("suit", (68, 70, 78), (192, 196, 202), (60, 175, 255))]:
+                                   ("suit", (68, 70, 78), (192, 196, 202), (20, 20, 24))]:
     k = 4
     l1 = new(64 * k, 32 * k)
     box(l1, k, 0, 0, 8, 8, 8, main)          # Helm
@@ -189,21 +189,29 @@ for prefix, main, accent, glow in [("black", (30, 30, 38), (110, 115, 138), (190
         panel(l1, k, x, 27, 4, 2.5, shade(main, 12))      # Unterarm
     panel(l1, k, 8, 8, 8, 2, shade(main, 16))             # Stirn
     if prefix == "suit":
-        panel(l1, k, 9, 10.5, 6, 2, glow)                 # Sichtfenster
-        dot(l1, k, 9.5, 11, (220, 245, 255), 2, 0.5)
-        panel(l1, k, 10, 13, 4, 2.5, accent)              # Atemmaske
-        for y in (13.6, 14.4):
-            dot(l1, k, 10.5, y, (60, 62, 70), 3, 0.3)
+        # Runder geschlossener Helm mit schmalem Sehschlitz und Rillen
+        panel(l1, k, 8, 8, 8, 8, shade(main, 8))
+        panel(l1, k, 9, 11.3, 6, 0.9, (10, 10, 12))
+        dot(l1, k, 9.5, 11.5, (90, 92, 100), 1.5, 0.3)
+        for x in (10, 12, 14):
+            dot(l1, k, x, 0.5, shade(main, -30), 0.5, 7)      # Rillen oben
+        for y in (10, 12, 14):
+            dot(l1, k, 1, y, shade(main, -30), 6, 0.4)        # Rillen seitlich
+            dot(l1, k, 17, y, shade(main, -30), 6, 0.4)
+        for x, y in [(8, 8), (15, 8), (8, 15), (15, 15)]:
+            dot(l1, k, x, y, shade(main, -34), 1, 1)          # abgerundete Ecken
         for x in (21.5, 26):
             for y in range(20, 31):
                 dot(l1, k, x, y, accent if y % 2 else shade(accent, -45), 0.7, 1)
         dot(l1, k, 23.3, 22, glow, 1.4, 1)
     else:
-        panel(l1, k, 9, 11.5, 6, 1, (12, 12, 16))         # Sehschlitz
-        dot(l1, k, 9.5, 11.7, glow, 1.5, 0.5)
-        dot(l1, k, 13, 11.7, glow, 1.5, 0.5)
-        panel(l1, k, 11.5, 12.5, 1, 3.5, accent)
-        panel(l1, k, 22.5, 21, 3, 3, accent)              # Wappen
+        # Mattschwarzer geschlossener Kampfhelm mit rundem Filter am Kinn
+        panel(l1, k, 8, 8, 8, 8, (22, 22, 26))
+        panel(l1, k, 9, 10.3, 6, 1.2, (8, 8, 10))
+        panel(l1, k, 10, 13, 4, 3, (48, 50, 58))
+        for x in (10.6, 11.7, 12.8):
+            dot(l1, k, x, 13.6, (12, 12, 15), 0.5, 1.8)
+        panel(l1, k, 22.5, 21, 3, 3, accent)
         dot(l1, k, 23.5, 22, glow, 1, 1)
     l2 = new(64 * k, 32 * k)
     box(l2, k, 0, 16, 4, 12, 4, main)
@@ -258,42 +266,109 @@ box(img, 2, 20, 32, 6, 4, 5, (36, 36, 48))      # Schulterplatten
 box(img, 2, 0, 52, 6, 8, 3, (45, 46, 56))       # Rueckentasche
 save("entity/desert_soldier.png", img)
 
-# Nomade: dunkelgrauer Anzug, sandfarbener Umhang, Schal, leuchtend blaue Augen
+# Variante mit geschlossenem Kampfhelm
+matte = (22, 22, 26)
+helm = [list(row) for row in img]
+box(helm, 2, 0, 0, 8, 8, 8, matte)
+for y in range(0, 16, 3):
+    for x in range(16, 32, 4):
+        dot(helm, 2, x / 1.0 * 0.5 + 0.5, y * 0.5, (34, 34, 40), 0.5, 0.5)
+panel(helm, 2, 9, 10.5, 6, 1.2, (7, 7, 9))
+panel(helm, 2, 9.5, 12, 5, 4, (30, 30, 36))
+box(helm, 2, 0, 32, 4, 3, 2, (54, 56, 66))        # Filtermodul
+for x in (2.6, 3.8, 5.0):
+    dot(helm, 2, x, 34.5, (12, 12, 15), 0.5, 2)
+box(helm, 2, 24, 44, 9, 3, 6, (32, 33, 40))       # Kragenschutz
+save("entity/desert_soldier_1.png", helm)
+
+# Nomaden: 3 Krieger, 3 Frauen, 3 Maenner; alle mit blauen Augen
 cloak, grey, belt = (196, 164, 110), (60, 62, 70), (100, 70, 42)
-img = person(grey, grey)
-box(img, 2, 0, 0, 8, 8, 8, cloak)
-panel(img, 2, 9, 10, 6, 3.2, (172, 124, 92))
-for x in (9.8, 12.8):
-    dot(img, 2, x, 11, (20, 110, 255), 1.5, 0.9)
-    dot(img, 2, x + 0.4, 11.2, (170, 235, 255), 0.6, 0.5)
-for x in (16, 28):
-    panel(img, 2, x, 20, 4 if x == 16 else 12, 12, cloak)
-panel(img, 2, 20, 20, 2, 12, cloak)
-panel(img, 2, 26, 20, 2, 12, cloak)
-for y in (21, 23, 25):                                 # Schlaeuche
-    dot(img, 2, 22.5, y, (185, 190, 196), 0.6, 1.5)
-    dot(img, 2, 25, y, (185, 190, 196), 0.6, 1.5)
-panel(img, 2, 20, 27.5, 8, 1.6, belt)
-dot(img, 2, 23, 27.7, (215, 180, 90), 2, 1.2)
-for i in range(14):                                    # Schultergurt
-    dot(img, 2, 20 + i * 0.55, 20 + i * 0.55, belt, 1, 0.8)
-for x in (40, 44, 48, 52):
-    panel(img, 2, x, 20, 4, 5, cloak)
-    panel(img, 2, x, 28, 4, 1.2, belt)
-for x in (0, 4, 8, 12):
-    panel(img, 2, x, 20, 4, 3, shade(cloak, -20))
-    panel(img, 2, x, 28.5, 4, 3.5, belt)
-box(img, 2, 0, 32, 9, 19, 1, (184, 150, 98))           # Umhang
-for x in (2.5, 5, 7.5, 13, 16):
-    dot(img, 2, x, 34, (156, 124, 78), 0.6, 17)
-box(img, 2, 24, 44, 9, 3, 9, (150, 112, 72))           # Schal
-for x in range(24, 60, 3):
-    dot(img, 2, x, 53, (120, 86, 54), 1, 3)
-box(img, 2, 32, 0, 8, 8, 8, cloak)                     # Kapuze
-for y in range(18, 32):
-    for x in range(82, 94):
-        img[y][x] = CLEAR
-save("entity/desert_nomad.png", img)
+tones = [(205, 170, 138), (186, 143, 112), (158, 113, 80)]
+hairs = [(30, 24, 22), (92, 58, 32), (48, 32, 22)]
+robes = [(176, 132, 88), (150, 108, 78), (128, 116, 92)]
+
+
+def eyes(img):
+    for x in (9.8, 12.8):
+        dot(img, 2, x, 11, (20, 110, 255), 1.5, 0.9)
+        dot(img, 2, x + 0.4, 11.2, (170, 235, 255), 0.6, 0.5)
+
+
+for look in range(9):
+    tone, n = tones[look % 3], look % 3
+    if look < 3:                                           # Krieger mit Umhang
+        img = person(grey, grey)
+        box(img, 2, 0, 0, 8, 8, 8, cloak)
+        panel(img, 2, 9, 10, 6, 3.2, tone)
+        eyes(img)
+        for x in (16, 28):
+            panel(img, 2, x, 20, 4 if x == 16 else 12, 12, cloak)
+        panel(img, 2, 20, 20, 2, 12, cloak)
+        panel(img, 2, 26, 20, 2, 12, cloak)
+        for y in (21, 23, 25):
+            dot(img, 2, 22.5, y, (185, 190, 196), 0.6, 1.5)
+            dot(img, 2, 25, y, (185, 190, 196), 0.6, 1.5)
+        panel(img, 2, 20, 27.5, 8, 1.6, belt)
+        for x in (40, 44, 48, 52):
+            panel(img, 2, x, 20, 4, 5, cloak)
+        for x in (0, 4, 8, 12):
+            panel(img, 2, x, 28.5, 4, 3.5, belt)
+        box(img, 2, 0, 32, 9, 19, 1, (184, 150, 98))
+        box(img, 2, 24, 44, 9, 3, 9, (150, 112, 72))
+        box(img, 2, 32, 0, 8, 8, 8, cloak)
+        for y in range(18, 32):
+            for x in range(82, 94):
+                img[y][x] = CLEAR
+    else:                                                  # ohne Ruestung
+        hair, robe = hairs[n], robes[n]
+        img = person(robe, shade(robe, -35))
+        box(img, 2, 0, 0, 8, 8, 8, tone)
+        panel(img, 2, 8, 0, 8, 8, hair)                    # Oberkopf
+        panel(img, 2, 24, 8, 8, 8, hair)                   # Hinterkopf
+        for x in (0, 8, 16):
+            panel(img, 2, x, 8, 8, 2 if look >= 6 or x == 8 else 7, hair)
+        eyes(img)
+        for x in (10, 13):
+            dot(img, 2, x - 0.2, 10.3, shade(hair, 10), 2, 0.4)
+        dot(img, 2, 11.5, 11.8, shade(tone, -28), 1, 1.6)
+        dot(img, 2, 10.8, 14.2, shade(tone, -55), 2.4, 0.5)
+        panel(img, 2, 20, 27, 8, 1.6, belt)
+        panel(img, 2, 22, 20, 4, 3, tone)                  # Ausschnitt
+        for x in (40, 44, 48, 52):
+            panel(img, 2, x, 27, 4, 5, tone)               # Unterarme
+        for x in (0, 4, 8, 12):
+            panel(img, 2, x, 28.5, 4, 3.5, belt)
+        box(img, 2, 24, 32, 9, 10, 2, hair)                # lange Haare
+        beard = (28, 22, 20) if look != 7 else (90, 56, 30)
+        box(img, 2, 46, 32, 6, 5, 2, beard)                # Vollbart
+        if look >= 6:
+            panel(img, 2, 9, 13.2, 6, 2.8, beard)
+            dot(img, 2, 10.8, 13.8, shade(tone, -55), 2.4, 0.5)
+    save(f"entity/nomad_{look}.png", img)
+
+# Stadtbewohner: Gewand und Turban
+for n, (tone, turban, robe) in enumerate([((198, 160, 128), (232, 222, 198), (170, 118, 74)),
+                                          ((166, 122, 90), (150, 62, 40), (206, 188, 150))]):
+    img = new(128, 128)
+    box(img, 2, 0, 0, 8, 10, 8, tone)                      # Kopf
+    box(img, 2, 24, 0, 2, 4, 2, shade(tone, -20))          # Nase
+    box(img, 2, 16, 20, 8, 12, 6, shade(robe, -20))        # Rumpf
+    box(img, 2, 0, 38, 8, 20, 6, robe)                     # Gewand
+    box(img, 2, 44, 22, 4, 8, 4, robe)
+    box(img, 2, 40, 38, 8, 4, 4, tone)                     # Haende
+    box(img, 2, 0, 22, 4, 12, 4, (90, 68, 46))             # Beine
+    for x in (10, 13):
+        dot(img, 2, x - 0.5, 12, (40, 28, 20), 1.5, 1)
+    dot(img, 2, 9, 11, (50, 34, 24), 6, 0.5)
+    for x in (40, 48, 56):                                 # Turban
+        panel(img, 2, x, 8, 8, 3, turban)
+        dot(img, 2, x, 9.3, shade(turban, -35), 8, 0.4)
+    panel(img, 2, 32, 8, 8, 3, turban)
+    panel(img, 2, 40, 0, 8, 8, turban)
+    panel(img, 2, 6, 52, 8, 2, (100, 70, 42))              # Guertel
+    for y in range(44, 63, 3):
+        dot(img, 2, 9, y, shade(robe, 30), 1, 1.5)
+    save(f"entity/townsfolk_{n}.png", img)
 
 # Kampfgleiter (128x128)
 img = new(128, 128)

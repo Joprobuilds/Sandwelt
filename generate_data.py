@@ -53,7 +53,7 @@ write(f"{D}/loot_tables/blocks/gray_door.json", {"type": "minecraft:block", "poo
 # ---------- Gegenstaende ----------
 weapons = ["black_longsword", "bone_dagger", "worm_hook"]
 armor = [f"{p}_{t}" for p in ("black", "suit") for t in ("helmet", "chestplate", "leggings", "boots")]
-for i in weapons + armor + ["worm_tooth", "energy_dust", "star_compass"]:
+for i in weapons + armor + ["worm_tooth", "energy_dust", "star_compass", "tribe_book", "sieve", "impure_dust"]:
     write(f"{A}/models/item/{i}.json", {
         "parent": "minecraft:item/handheld" if i in weapons else "minecraft:item/generated",
         "textures": {"layer0": f"{M}:item/{i}"}})
@@ -91,6 +91,27 @@ recipe("dark_metal", ["II", "II"], {"I": "minecraft:iron_nugget"}, 4)
 recipe("black_longsword", ["N", "I", "S"],
        {"N": "minecraft:netherite_ingot", "I": "minecraft:iron_ingot", "S": "minecraft:stick"})
 recipe("gray_door", ["NN", "NN", "NN"], {"N": "minecraft:iron_nugget"}, 3)
+
+recipe("tribe_banner", ["WDW", "WWW", " S "],
+       {"W": "minecraft:orange_wool", "D": f"{M}:energy_dust", "S": "minecraft:stick"})
+recipe("tribe_book", ["D", "B"], {"D": f"{M}:energy_dust", "B": "minecraft:book"})
+recipe("sieve", ["S S", "SGS", "SSS"], {"S": "minecraft:stick", "G": "minecraft:string"})
+
+
+def element(a, b, tex):
+    faces = {f: {"texture": tex} for f in ["north", "south", "east", "west", "up", "down"]}
+    return {"from": a, "to": b, "faces": faces}
+
+
+write(f"{A}/models/block/tribe_banner.json", {
+    "parent": "minecraft:block/block",
+    "textures": {"pole": f"{M}:block/dark_metal", "cloth": f"{M}:block/tribe_banner", "particle": f"{M}:block/dark_metal"},
+    "elements": [element([7, 0, 7], [9, 32, 9], "#pole"), element([0, 29, 7], [16, 30, 9], "#pole"),
+                 element([1, 9, 6.5], [15, 29, 7], "#cloth")]})
+write(f"{A}/blockstates/tribe_banner.json", {"variants": {"": {"model": f"{M}:block/tribe_banner"}}})
+write(f"{A}/models/item/tribe_banner.json", {"parent": f"{M}:block/tribe_banner"})
+write(f"{D}/loot_tables/blocks/tribe_banner.json", {"type": "minecraft:block", "pools": [{
+    "rolls": 1, "entries": [{"type": "minecraft:item", "name": f"{M}:tribe_banner"}]}]})
 
 # ---------- Stufen ----------
 for base in ["sand_concrete", "palace_stone"]:
@@ -142,6 +163,9 @@ de = {
     "entity.sandwelt.desert_soldier": "Wüsten-Soldat", "entity.sandwelt.desert_nomad": "Wüsten-Nomade",
     "entity.sandwelt.sandworm": "Riesen-Sandwurm",
     "item.sandwelt.worm_hook": "Wurmhaken",
+    "block.sandwelt.tribe_banner": "Stammes-Banner", "item.sandwelt.tribe_book": "Stammes-Buch",
+    "item.sandwelt.sieve": "Sieb", "item.sandwelt.impure_dust": "Unreiner Kristallstaub",
+    "entity.sandwelt.rocket": "Kampfrakete",
     "block.sandwelt.sand_concrete_stairs": "Sandbetonstufen",
     "block.sandwelt.palace_stone_stairs": "Palaststeinstufen",
     "entity.sandwelt.warlord": "Der Schwebende Kriegsherr",

@@ -264,6 +264,13 @@ for y in range(9):                       # Glanzstreifen
 box(img, 2, 42, 32, 2, 3, 9, (120, 20, 26))     # Helmkamm
 box(img, 2, 20, 32, 6, 4, 5, (36, 36, 48))      # Schulterplatten
 box(img, 2, 0, 52, 6, 8, 3, (45, 46, 56))       # Rueckentasche
+pale = (232, 228, 222)
+box(img, 2, 0, 0, 8, 8, 8, pale)
+for x in (9.8, 12.8):
+    dot(img, 2, x, 11.2, (30, 14, 14), 1.4, 0.7)
+    dot(img, 2, x - 0.2, 10.5, (170, 160, 155), 1.8, 0.4)
+dot(img, 2, 11.5, 11.8, (200, 192, 186), 1, 1.8)
+dot(img, 2, 10.8, 14.4, (150, 100, 100), 2.4, 0.4)
 save("entity/desert_soldier.png", img)
 
 # Variante mit geschlossenem Kampfhelm
@@ -294,8 +301,9 @@ def eyes(img):
         dot(img, 2, x + 0.4, 11.2, (170, 235, 255), 0.6, 0.5)
 
 
-for look in range(9):
+for look in range(12):
     tone, n = tones[look % 3], look % 3
+    man = 6 <= look < 9
     if look < 3:                                           # Krieger mit Umhang
         img = person(grey, grey)
         box(img, 2, 0, 0, 8, 8, 8, cloak)
@@ -341,7 +349,7 @@ for look in range(9):
         box(img, 2, 24, 32, 9, 10, 2, hair)                # lange Haare
         beard = (28, 22, 20) if look != 7 else (90, 56, 30)
         box(img, 2, 46, 32, 6, 5, 2, beard)                # Vollbart
-        if look >= 6:
+        if man:
             panel(img, 2, 9, 13.2, 6, 2.8, beard)
             dot(img, 2, 10.8, 13.8, shade(tone, -55), 2.4, 0.5)
     save(f"entity/nomad_{look}.png", img)
@@ -474,4 +482,25 @@ rect(img, 86, 27, 42, 69, (240, 240, 244), 3)         # weisser Ballon
 rect(img, 96, 30, 3, 8, (255, 255, 255), 0)
 rect(img, 86, 96, 8, 30, (210, 210, 214), 3)          # Schnur
 save("entity/warlord.png", img)
+img = new(16, 16)
+rect(img, 0, 0, 16, 16, (196, 96, 36), 8)
+rect(img, 0, 0, 16, 2, (90, 40, 20))
+for y in range(3, 13):
+    half = 5 - abs(y - 7)
+    if half > 0:
+        rect(img, 8 - half, y, half * 2, 1, (236, 214, 160))
+rect(img, 7, 6, 2, 3, (40, 140, 255), 0)
+save("block/tribe_banner.png", img)
+save("item/tribe_book.png", pattern(["................", "...##########...", "..#oooooooooo#..", "..#oooooooooo#..",
+     "..#oooogggooo#..", "..#ooogbbbgoo#..", "..#oooogggooo#..", "..#oooooooooo#..", "..#oooooooooo#..",
+     "..#oooooooooo#..", "..#wwwwwwwwww#..", "...##########..."],
+     {"#": (70, 40, 20), "o": (190, 100, 40), "g": (230, 200, 120), "b": (40, 140, 255), "w": (235, 228, 205)}))
+save("item/sieve.png", pattern(["................", "..############..", "..#x.x.x.x.x.#..", "..#.x.x.x.x.x#..",
+     "..#x.x.x.x.x.#..", "..#.x.x.x.x.x#..", "..#x.x.x.x.x.#..", "..#.x.x.x.x.x#..", "..#x.x.x.x.x.#..",
+     "..############.."], {"#": (130, 88, 48), "x": (200, 196, 180)}))
+img = new(16, 16)
+for y in range(7, 15):
+    for x in range(max(0, 8 - (y - 6)), min(16, 8 + (y - 6))):
+        img[y][x] = col(random.choice([(150, 122, 86), (118, 98, 76), (170, 140, 100), (90, 110, 130)]), 8)
+save("item/impure_dust.png", img)
 print("Texturen erzeugt")

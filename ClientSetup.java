@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import de.sandwelt.CommonEvents;
 import de.sandwelt.SandWelt;
+import net.minecraft.client.renderer.entity.ThrownItemRenderer;
 import de.sandwelt.entity.DesertNomad;
 import de.sandwelt.entity.DesertSoldier;
 import net.minecraft.client.model.VillagerModel;
@@ -56,6 +57,7 @@ public class ClientSetup {
         event.registerEntityRenderer(SandWelt.NOMAD.get(), NomadRenderer::new);
         event.registerEntityRenderer(EntityType.VILLAGER, TownsfolkRenderer::new);
         event.registerEntityRenderer(SandWelt.SANDWORM.get(), SandwormRenderer::new);
+        event.registerEntityRenderer(SandWelt.ROCKET.get(), ctx -> new ThrownItemRenderer<>(ctx, 2f, true));
         event.registerEntityRenderer(SandWelt.ORNITHOPTER.get(), OrnithopterRenderer::new);
         event.registerEntityRenderer(SandWelt.WARLORD.get(), WarlordRenderer::new);
     }
@@ -89,7 +91,7 @@ public class ClientSetup {
         public void setupAnim(DesertSoldier soldier, float a, float b, float c, float d, float e) {
             super.setupAnim(soldier, a, b, c, d, e);
             boolean closed = SoldierRenderer.closed(soldier);
-            head.getChild("crest").visible = !closed;
+            head.getChild("crest").visible = false;
             head.getChild("filter").visible = closed;
             body.getChild("collar").visible = closed;
         }
@@ -118,7 +120,7 @@ public class ClientSetup {
             head.getChild("scarf").visible = look < 3;
             body.getChild("cape").visible = look < 3;
             head.getChild("hair").visible = look >= 3 && look < 6;
-            head.getChild("beard").visible = look >= 6 && !nomad.isBaby();
+            head.getChild("beard").visible = look >= 6 && look < 9;
         }
     }
 

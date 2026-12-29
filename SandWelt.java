@@ -87,6 +87,19 @@ public class SandWelt {
     public static final RegistryObject<Item> WARLORD_EGG = ITEMS.register("warlord_spawn_egg",
             () -> new ForgeSpawnEggItem(WARLORD, 0x17121a, 0xd9cfc3, new Item.Properties()));
 
+    public static final RegistryObject<EntityType<CommonEvents.Rocket>> ROCKET = ENTITIES.register("rocket",
+            () -> EntityType.Builder.<CommonEvents.Rocket>of(CommonEvents.Rocket::new, MobCategory.MISC)
+                    .sized(0.6f, 0.6f).clientTrackingRange(8).updateInterval(5).build("rocket"));
+    public static final RegistryObject<Block> TRIBE_BANNER = block("tribe_banner",
+            () -> new CommonEvents.TribeBanner(BlockBehaviour.Properties.of().strength(1f).noOcclusion()
+                    .sound(SoundType.WOOD)));
+    public static final RegistryObject<Item> TRIBE_BOOK = ITEMS.register("tribe_book",
+            () -> new CommonEvents.TribeBook(new Item.Properties().stacksTo(1)));
+    public static final RegistryObject<Item> SIEVE = ITEMS.register("sieve",
+            () -> new CommonEvents.Sieve(new Item.Properties().durability(128)));
+    public static final RegistryObject<Item> IMPURE_DUST = ITEMS.register("impure_dust",
+            () -> new Item(new Item.Properties()));
+
     public static final DeferredRegister<Codec<? extends DensityFunction>> DENSITY =
             DeferredRegister.create(Registries.DENSITY_FUNCTION_TYPE, ID);
     public static final RegistryObject<Codec<? extends DensityFunction>> CITY_MASK =

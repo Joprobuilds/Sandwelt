@@ -5,6 +5,19 @@ import de.sandwelt.entity.DesertNomad;
 import de.sandwelt.entity.DesertSoldier;
 import de.sandwelt.entity.Sandworm;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.projectile.Fireball;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraftforge.entity.PartEntity;
+import net.minecraftforge.event.level.BlockEvent;
+import java.util.UUID;
 import net.minecraft.world.entity.PlayerRideableJumping;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -175,6 +188,19 @@ public class CommonEvents {
         private static final Set<String> ACTIVE = new HashSet<>();
 
         @SubscribeEvent
+        public static void sandDrop(BlockEvent.BreakEvent event) {
+            if (!(event.getLevel() instanceof ServerLevel level) || event.getPlayer().isCreative()) return;
+            if (event.getState().is(Blocks.SAND) && level.random.nextFloat() < 0.05f) {
+                Block.popResource(level, event.getPos(), new ItemStack(SandWelt.IMPURE_DUST.get()));
+            }
+        }
+
+        @SubscribeEvent
+        public static void tribeSummon(TickEvent.ServerTickEvent event) {
+            if (event.phase == TickEvent.Phase.END) TribeData.tickSummons(event.getServer());
+        }
+
+        @SubscribeEvent
         public static void thirst(TickEvent.PlayerTickEvent event) {
             Player player = event.player;
             if (event.phase != TickEvent.Phase.END || player.level().isClientSide) return;
@@ -242,6 +268,8 @@ public class CommonEvents {
             WarData data = WarData.get(level);
             boolean seen = data.visited.contains(key);
             for (Slot slot : slots) {
+                // Unterworfene Hoehlen bekommen keine neuen Nomaden
+                if (slot.type() == SandWelt.NOMAD.get() && data.conqueredNear(slot.x(), slot.z())) continue;
                 // Kriegsherr tot: in schon besuchten Gegenden kommen keine Soldaten zurueck
                 if (seen && slot.type() == SandWelt.SOLDIER.get() && data.pacified(slot.x(), slot.z())) continue;
                 String kind = slot.type().getDescriptionId() + slot.role();
@@ -340,12 +368,11 @@ public class CommonEvents {
                     int[] c = caveSite(level, i, j);
                     if (c.length == 0) continue;
                     List<Slot> slots = new ArrayList<>();
-                    for (int n = 0; n < 9; n++) {
-                        slots.add(new Slot(SandWelt.NOMAD.get(), c[0] - 8 + (n % 5) * 4, 97, c[1] + (n < 5 ? -5 : 5)));
-                    }
-                    slots.add(new Slot(SandWelt.NOMAD.get(), c[0] + 8, 97, c[1] + 5, 1)); // Anfuehrer
-                    for (int n = 0; n < 4; n++) { // Kinder
-                        slots.add(new Slot(SandWelt.NOMAD.get(), c[0] - 5 + n * 3, 97, c[1] + 2, 2));
+                    int[] roles = {0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3, 3, 3, 3, 4, 4, 4, 2, 2, 2, 2, 2, 2};
+                    for (int n = 0; n < roles.length; n++) {
+                        int nx = c[0] - 10 + (n % 6) * 4;
+                        int nz = c[1] - 7 + (n / 6) * 4 + 1;
+                        slots.add(new Slot(SandWelt.NOMAD.get(), nx, 97, nz, roles[n]));
                     }
                     group(level, "cave" + i + "," + j, px, pz, c[0], c[1], 90, 160, 48, slots, close);
                 }
@@ -421,20 +448,15 @@ public class CommonEvents {
             Vec3 look = pilot.getLookAngle();
             Vec3 side = Vec3.directionFromRotation(0f, pilot.getYRot() + 90f).scale(3.5);
             for (int s = -1; s <= 1; s += 2) {
-                ItemStack stack = new ItemStack(net.minecraft.world.item.Items.FIREWORK_ROCKET);
-                CompoundTag fireworks = stack.getOrCreateTagElement("Fireworks");
-                ListTag explosions = new ListTag();
-                for (int i = 0; i < 3; i++) {
-                    CompoundTag boom = new CompoundTag();
-                    boom.putByte("Type", (byte) 1);
-                    boom.putIntArray("Colors", new int[]{0xFF5A1E, 0xFFC040});
-                    explosions.add(boom);
-                }
-                fireworks.put("Explosions", explosions);
-                fireworks.putByte("Flight", (byte) 2);
+                Rocket rocket = SandWelt.ROCKET.get().create(level());
+                if (rocket == null) continue;
                 Vec3 from = position().add(look.scale(5)).add(side.scale(s)).add(0, 2.0, 0);
-                FireworkRocketEntity rocket = new FireworkRocketEntity(level(), stack, pilot, from.x, from.y, from.z, true);
-                rocket.shoot(look.x, look.y, look.z, 2.2f, 1f);
+                rocket.setPos(from.x, from.y, from.z);
+                rocket.setOwner(pilot);
+                rocket.setDeltaMovement(look.scale(1.5));
+                rocket.xPower = look.x * 0.15;
+                rocket.yPower = look.y * 0.15;
+                rocket.zPower = look.z * 0.15;
                 level().addFreshEntity(rocket);
             }
             playSound(SoundEvents.FIREWORK_ROCKET_LAUNCH, 3f, 0.7f);
@@ -458,7 +480,7 @@ public class CommonEvents {
 
         @Override
         protected InteractionResult mobInteract(Player player, InteractionHand hand) {
-            if (isVehicle() || player.isShiftKeyDown()) return InteractionResult.PASS;
+            if (getPassengers().size() >= 3 || player.isShiftKeyDown()) return InteractionResult.PASS;
             if (!level().isClientSide) player.startRiding(this);
             return InteractionResult.sidedSuccess(level().isClientSide);
         }
@@ -466,6 +488,19 @@ public class CommonEvents {
         @Override
         public LivingEntity getControllingPassenger() {
             return getFirstPassenger() instanceof Player player ? player : null;
+        }
+
+        @Override
+        protected boolean canAddPassenger(Entity passenger) {
+            return passenger instanceof Player && getPassengers().size() < 3;
+        }
+
+        @Override
+        protected void positionRider(Entity passenger, Entity.MoveFunction move) {
+            int seat = getPassengers().indexOf(passenger);
+            Vec3 back = Vec3.directionFromRotation(0f, getYRot()).scale(-1.6 * Math.max(0, seat));
+            move.accept(passenger, getX() + back.x,
+                    getY() + getPassengersRidingOffset() + passenger.getMyRidingOffset(), getZ() + back.z);
         }
 
         @Override
@@ -544,8 +579,21 @@ public class CommonEvents {
         final Set<String> bosses = new HashSet<>();
         final Set<String> deaths = new HashSet<>();
         final Set<String> visited = new HashSet<>();
+        final Set<String> conquered = new HashSet<>();
 
-        static WarData get(ServerLevel level) {
+        public void conquer(int x, int z) {
+            if (conquered.add(x + "," + z)) setDirty();
+        }
+
+        boolean conqueredNear(int x, int z) {
+            for (String cave : conquered) {
+                String[] p = cave.split(",");
+                if (Math.hypot(x - Integer.parseInt(p[0]), z - Integer.parseInt(p[1])) <= 60) return true;
+            }
+            return false;
+        }
+
+        public static WarData get(ServerLevel level) {
             return level.getDataStorage().computeIfAbsent(WarData::load, WarData::new, "sandwelt_war");
         }
 
@@ -554,6 +602,7 @@ public class CommonEvents {
             read(tag, "bosses", data.bosses);
             read(tag, "deaths", data.deaths);
             read(tag, "visited", data.visited);
+            read(tag, "conquered", data.conquered);
             return data;
         }
 
@@ -573,6 +622,7 @@ public class CommonEvents {
             tag.put("bosses", write(bosses));
             tag.put("deaths", write(deaths));
             tag.put("visited", write(visited));
+            tag.put("conquered", write(conquered));
             return tag;
         }
 
@@ -927,11 +977,9 @@ public class CommonEvents {
                 for (int i = 0; i < 8; i++) set(level, x, y + i, z, Blocks.JUNGLE_LOG.defaultBlockState());
             }
             BlockState leaves = Blocks.JUNGLE_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);
-            int au = Math.abs(u), av = Math.abs(v);
-            boolean arm = u == 0 || v == 0 || au == av;
-            if (m <= 3 && arm) set(level, x, y + (m == 3 ? 7 : 8), z, leaves);
-            if (m == 2 && arm) set(level, x, y + 7, z, leaves);
-            if (Math.abs(au - av) == 1 && Math.min(au, av) >= 1 && m <= 3) set(level, x, y + (m == 3 ? 7 : 8), z, leaves);
+            if (m <= 3 && (u == 0 || v == 0 || Math.abs(u) == Math.abs(v))) {
+                set(level, x, y + (m == 3 ? 7 : 8), z, leaves);
+            }
         }
 
         /** Freie Plaetze: Brunnen, Marktstand, Palme oder Kakteengarten. */
@@ -1375,6 +1423,242 @@ public class CommonEvents {
 
         private static void set(WorldGenLevel level, int x, int y, int z, BlockState state) {
             level.setBlock(new BlockPos(x, y, z), state, 2);
+        }
+    }
+
+    /** Kampfrakete des Gleiters: explodiert beim Aufprall, trifft Soldaten und Sandwuermer. */
+    public static class Rocket extends Fireball {
+        public Rocket(EntityType<? extends Rocket> type, Level level) {
+            super(type, level);
+        }
+
+        @Override
+        public ItemStack getItem() {
+            return new ItemStack(net.minecraft.world.item.Items.FIREWORK_ROCKET);
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            if (!level().isClientSide && tickCount > 100) discard();
+        }
+
+        @Override
+        protected boolean shouldBurn() {
+            return false;
+        }
+
+        @Override
+        public boolean isPickable() {
+            return false;
+        }
+
+        @Override
+        protected boolean canHitEntity(Entity entity) {
+            return super.canHitEntity(entity) && entity != getOwner() && !(entity instanceof Ornithopter)
+                    && !(entity instanceof Rocket);
+        }
+
+        @Override
+        protected void onHit(HitResult hit) {
+            super.onHit(hit);
+            if (!(level() instanceof ServerLevel server)) return;
+            server.sendParticles(ParticleTypes.EXPLOSION_EMITTER, getX(), getY(), getZ(), 1, 0, 0, 0, 0);
+            server.sendParticles(ParticleTypes.FLAME, getX(), getY(), getZ(), 40, 0.5, 0.5, 0.5, 0.15);
+            playSound(SoundEvents.GENERIC_EXPLODE, 4f, 1f);
+            Set<Entity> targets = new HashSet<>();
+            for (Entity near : server.getEntities(this, getBoundingBox().inflate(4.5))) {
+                Entity target = near instanceof PartEntity<?> part ? part.getParent() : near;
+                if (target instanceof DesertSoldier || target instanceof Sandworm) targets.add(target);
+            }
+            for (Entity target : targets) {
+                target.hurt(damageSources().explosion(this, getOwner()), target instanceof Sandworm ? 45f : 30f);
+            }
+            discard();
+        }
+    }
+
+    /** Grosses Banner: Rechtsklick ruft den ganzen Stamm hierher. */
+    public static class TribeBanner extends Block {
+        public TribeBanner(Properties properties) {
+            super(properties);
+        }
+
+        @Override
+        public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+            return Block.box(5, 0, 5, 11, 16, 11);
+        }
+
+        @Override
+        public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player,
+                                     InteractionHand hand, BlockHitResult hit) {
+            if (level instanceof ServerLevel server) {
+                if (server.dimension() != SandWelt.DESERT_PLANET) {
+                    player.displayClientMessage(Component.literal("Das Banner wirkt nur auf dem Wüstenplaneten."), true);
+                } else {
+                    int count = TribeData.get(server).summon(server, player.getUUID(), pos);
+                    player.displayClientMessage(Component.literal(count + " Stammesmitglieder werden gerufen."), false);
+                }
+            }
+            return InteractionResult.sidedSuccess(level.isClientSide);
+        }
+    }
+
+    /** Zeigt den Stamm an. Erst ein Mitglied, dann ein Bett anklicken = festes Bett. */
+    public static class TribeBook extends Item {
+        public TribeBook(Properties properties) {
+            super(properties);
+        }
+
+        @Override
+        public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+            if (level instanceof ServerLevel server) {
+                ServerLevel desert = server.getServer().getLevel(SandWelt.DESERT_PLANET);
+                if (desert != null) {
+                    player.displayClientMessage(Component.literal(TribeData.get(desert).report(player.getUUID())), false);
+                }
+            }
+            return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide);
+        }
+
+        @Override
+        public InteractionResult useOn(UseOnContext context) {
+            Level level = context.getLevel();
+            BlockPos pos = context.getClickedPos();
+            BlockState state = level.getBlockState(pos);
+            if (!(state.getBlock() instanceof BedBlock)) return InteractionResult.PASS;
+            if (!(level instanceof ServerLevel server) || context.getPlayer() == null) return InteractionResult.SUCCESS;
+            if (state.getValue(BedBlock.PART) == BedPart.FOOT) pos = pos.relative(state.getValue(BedBlock.FACING));
+            ItemStack book = context.getItemInHand();
+            Entity member = book.hasTag() && book.getTag().hasUUID("Nomad") ? server.getEntity(book.getTag().getUUID("Nomad")) : null;
+            if (member instanceof DesertNomad nomad) {
+                nomad.assignBed(pos);
+                book.getTag().remove("Nomad");
+                context.getPlayer().displayClientMessage(Component.literal("Bett zugewiesen."), true);
+            } else {
+                context.getPlayer().displayClientMessage(Component.literal("Klicke zuerst ein Stammesmitglied mit dem Buch an."), true);
+            }
+            return InteractionResult.CONSUME;
+        }
+    }
+
+    /** Sieb in der einen, unreiner Staub in der anderen Hand, Rechtsklick: jede Portion hat 50 %. */
+    public static class Sieve extends Item {
+        public Sieve(Properties properties) {
+            super(properties);
+        }
+
+        @Override
+        public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+            ItemStack sieve = player.getItemInHand(hand);
+            ItemStack dust = player.getItemInHand(hand == InteractionHand.MAIN_HAND
+                    ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND);
+            if (!dust.is(SandWelt.IMPURE_DUST.get())) {
+                if (!level.isClientSide) {
+                    player.displayClientMessage(Component.literal("Nimm unreinen Kristallstaub in die andere Hand."), true);
+                }
+                return InteractionResultHolder.fail(sieve);
+            }
+            if (!level.isClientSide) {
+                int pure = 0;
+                for (int i = 0; i < dust.getCount(); i++) if (level.random.nextBoolean()) pure++;
+                player.displayClientMessage(Component.literal(pure + " von " + dust.getCount() + " wurden rein."), true);
+                dust.setCount(0);
+                if (pure > 0) {
+                    ItemStack result = new ItemStack(SandWelt.ENERGY_DUST.get(), pure);
+                    if (!player.getInventory().add(result)) player.drop(result, false);
+                }
+                player.playSound(SoundEvents.SAND_BREAK, 1f, 1f);
+                sieve.hurtAndBreak(1, player, p -> p.broadcastBreakEvent(hand));
+            }
+            return InteractionResultHolder.sidedSuccess(sieve, level.isClientSide);
+        }
+    }
+
+    /** Alle Stammesmitglieder, auch die gerade nicht geladenen. */
+    public static class TribeData extends SavedData {
+        private final Map<UUID, CompoundTag> members = new HashMap<>();
+        private static final Map<UUID, BlockPos> WAITING = new HashMap<>();
+        private static final Set<Long> FORCED = new HashSet<>();
+        private static int timer;
+
+        public static TribeData get(ServerLevel level) {
+            return level.getDataStorage().computeIfAbsent(TribeData::load, TribeData::new, "sandwelt_tribe");
+        }
+
+        public void update(UUID member, UUID owner, int role, BlockPos pos) {
+            CompoundTag tag = new CompoundTag();
+            tag.putUUID("Id", member);
+            tag.putUUID("Owner", owner);
+            tag.putInt("Role", role);
+            tag.putLong("Pos", pos.asLong());
+            members.put(member, tag);
+            setDirty();
+        }
+
+        public void remove(UUID member) {
+            if (members.remove(member) != null) setDirty();
+        }
+
+        String report(UUID owner) {
+            int[] count = new int[5];
+            int total = 0;
+            for (CompoundTag tag : members.values()) {
+                if (!tag.getUUID("Owner").equals(owner)) continue;
+                count[tag.getInt("Role")]++;
+                total++;
+            }
+            return "Dein Stamm: " + total + " Mitglieder\nKrieger: " + count[0] + ", Frauen: " + count[3]
+                    + ", Männer: " + count[4] + ", Kinder: " + count[2];
+        }
+
+        int summon(ServerLevel level, UUID owner, BlockPos banner) {
+            int total = 0;
+            timer = 200;
+            for (Map.Entry<UUID, CompoundTag> entry : members.entrySet()) {
+                if (!entry.getValue().getUUID("Owner").equals(owner)) continue;
+                total++;
+                WAITING.put(entry.getKey(), banner);
+                if (level.getEntity(entry.getKey()) == null) { // Gegend kurz laden
+                    ChunkPos chunk = new ChunkPos(BlockPos.of(entry.getValue().getLong("Pos")));
+                    if (!level.getForcedChunks().contains(chunk.toLong())) {
+                        level.setChunkForced(chunk.x, chunk.z, true);
+                        FORCED.add(chunk.toLong());
+                    }
+                }
+            }
+            return total;
+        }
+
+        static void tickSummons(MinecraftServer server) {
+            if (WAITING.isEmpty() && FORCED.isEmpty()) return;
+            ServerLevel level = server.getLevel(SandWelt.DESERT_PLANET);
+            if (level == null) return;
+            WAITING.entrySet().removeIf(entry -> {
+                if (!(level.getEntity(entry.getKey()) instanceof DesertNomad nomad)) return false;
+                nomad.goHome(entry.getValue());
+                return true;
+            });
+            if (--timer <= 0 || WAITING.isEmpty()) {
+                for (long key : FORCED) level.setChunkForced(ChunkPos.getX(key), ChunkPos.getZ(key), false);
+                FORCED.clear();
+                WAITING.clear();
+            }
+        }
+
+        private static TribeData load(CompoundTag tag) {
+            TribeData data = new TribeData();
+            ListTag list = tag.getList("Members", Tag.TAG_COMPOUND);
+            for (int i = 0; i < list.size(); i++) data.members.put(list.getCompound(i).getUUID("Id"), list.getCompound(i));
+            return data;
+        }
+
+        @Override
+        public CompoundTag save(CompoundTag tag) {
+            ListTag list = new ListTag();
+            list.addAll(members.values());
+            tag.put("Members", list);
+            return tag;
         }
     }
 }

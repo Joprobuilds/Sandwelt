@@ -51,6 +51,7 @@ public class Sandworm extends Monster {
             SynchedEntityData.defineId(Sandworm.class, EntityDataSerializers.INT);
     private static final String STORED = "sandwelt_worms";
     private boolean wasRidden;
+    private final java.util.ArrayDeque<Vec3> trail = new java.util.ArrayDeque<>(); // Weg des Kopfes
     private static final EntityDataAccessor<Boolean> TAMED =
             SynchedEntityData.defineId(Sandworm.class, EntityDataSerializers.BOOLEAN);
 
@@ -109,13 +110,35 @@ public class Sandworm extends Monster {
         return super.canCollideWith(other);
     }
 
+    private void record() {
+        Vec3 now = position();
+        Vec3 last = trail.peekFirst();
+        if (last != null && last.distanceToSqr(now) > 400) trail.clear(); // Teleport
+        if (trail.isEmpty() || trail.peekFirst().distanceToSqr(now) > 0.25) trail.addFirst(now);
+        while (trail.size() > 400) trail.removeLast();
+    }
+
+    /** Punkt, der auf dem zurueckgelegten Weg so weit hinter dem Kopf liegt. */
+    public Vec3 pointBehind(Vec3 head, float yaw, double distance) {
+        Vec3 from = head;
+        double left = distance;
+        for (Vec3 next : trail) {
+            double step = from.distanceTo(next);
+            if (step >= left && step > 0.001) return from.add(next.subtract(from).scale(left / step));
+            left -= step;
+            from = next;
+        }
+        return from.subtract(Vec3.directionFromRotation(0f, yaw).scale(left));
+    }
+
     private void moveParts() {
         Vec3 forward = Vec3.directionFromRotation(0f, yBodyRot);
         float size = getWormSize();
         for (int i = 0; i < parts.length; i++) {
             parts[i].refreshDimensions();
             double offset = SHAPE[i][0] * size;
-            parts[i].setPos(getX() + forward.x * offset, getY(), getZ() + forward.z * offset);
+            Vec3 spot = offset > 0 ? position().add(forward.scale(offset)) : pointBehind(position(), yBodyRot, -offset);
+            parts[i].setPos(spot.x, spot.y, spot.z);
         }
     }
 
@@ -185,7 +208,7 @@ public class Sandworm extends Monster {
     @Override
     public EntityDimensions getDimensions(Pose pose) {
         float s = Math.min(3f, getWormSize()); // Wegfindung bleibt fluessig, die Teile sind voll gross
-        return super.getDimensions(pose).scale(s, s * 1.07f);
+        return super.getDimensions(pose).scale(s, s * 0.55f); // halb im Sand
     }
 
     @Override
@@ -263,6 +286,7 @@ public class Sandworm extends Monster {
     @Override
     public void tick() {
         super.tick();
+        record();
         moveParts();
         carry();
         if (level().isClientSide && !isEmerging() && tickCount % 2 == 0) dust();
@@ -464,8 +488,8 @@ public class Sandworm extends Monster {
             return;
         }
         float size = getWormSize();
-        Vec3 back = Vec3.directionFromRotation(0f, yBodyRot).scale(-(1.5 + index * 1.3) * Math.max(1f, size * 0.7f));
-        move.accept(passenger, getX() + back.x, getY() + 2.9 * size, getZ() + back.z);
+        Vec3 spot = pointBehind(position(), yBodyRot, (1.5 + index * 1.3) * Math.max(1f, size * 0.7f));
+        move.accept(passenger, spot.x, spot.y + 1.3 * size, spot.z);
     }
 
     @Override
@@ -478,7 +502,7 @@ public class Sandworm extends Monster {
 
     @Override
     public double getPassengersRidingOffset() {
-        return getWormSize() * 3.6;
+        return getWormSize() * 1.9;
     }
 
     @Override
@@ -547,8 +571,8 @@ public class Sandworm extends Monster {
     @Override
     protected void dropCustomDeathLoot(DamageSource source, int looting, boolean recentlyHit) {
         super.dropCustomDeathLoot(source, looting, recentlyHit);
-        int teeth = Math.max(2, Math.round((4 + random.nextInt(3)) * getWormSize()));
-        spawnAtLocation(new ItemStack(SandWelt.WORM_TOOTH.get(), teeth));
+        spawnAtLocation(new ItemStack(SandWelt.WORM_TOOTH.get(), 8 + random.nextInt(5)));
+        spawnAtLocation(new ItemStack(SandWelt.RAW_WORM_MEAT.get(), Math.round((3 + random.nextInt(3)) * getWormSize())));
     }
 
     /** Ein fester Abschnitt des Wurms. Treffer und Klicks gehen an den Wurm weiter. */
@@ -564,7 +588,7 @@ public class Sandworm extends Monster {
         @Override
         public EntityDimensions getDimensions(Pose pose) {
             float size = getParent().getWormSize();
-            return EntityDimensions.scalable(SHAPE[index][1] * size, SHAPE[index][2] * size);
+            return EntityDimensions.scalable(SHAPE[index][1] * size, SHAPE[index][2] * size * 0.5f);
         }
 
         @Override

@@ -5,6 +5,25 @@ import de.sandwelt.entity.DesertNomad;
 import de.sandwelt.entity.DesertSoldier;
 import de.sandwelt.entity.Sandworm;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.BannerItem;
+import net.minecraft.world.item.ItemUtils;
+import net.minecraft.world.item.UseAnim;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.projectile.Fireball;
@@ -81,7 +100,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class CommonEvents {
     static final int BASE = 92;
-    static final int CITY = 106;    // halbe Stadtbreite
+    static final int CITY = 150;    // halbe Stadtbreite
     static final int PALACE = 52;   // halbe Palastbreite
 
     static int nearest(int value, int size, int offset) {
@@ -162,6 +181,7 @@ public class CommonEvents {
             event.put(SandWelt.SANDWORM.get(), Sandworm.createAttributes().build());
             event.put(SandWelt.ORNITHOPTER.get(), Ornithopter.createAttributes().build());
             event.put(SandWelt.WARLORD.get(), Warlord.createAttributes().build());
+            event.put(SandWelt.BABY_WORM.get(), BabyWorm.createAttributes().build());
         }
 
         @SubscribeEvent
@@ -186,6 +206,57 @@ public class CommonEvents {
     public static class ForgeBus {
         // Gruppen, die bereits da sind. Sie werden erst neu, wenn alle Spieler weg waren.
         private static final Set<String> ACTIVE = new HashSet<>();
+
+        @SubscribeEvent
+        public static void citySoldierDied(LivingDeathEvent event) {
+            if (!(event.getEntity() instanceof DesertSoldier soldier)
+                    || !(soldier.level() instanceof ServerLevel level)) return;
+            String city = soldier.getPersistentData().getString("SandCity");
+            if (city.isEmpty()) return;
+            WarData data = WarData.get(level);
+            data.soldiers.remove(city + "|" + soldier.getUUID());
+            data.setDirty();
+            long left = data.soldiers.stream().filter(s -> s.startsWith(city + "|")).count();
+            long sectors = data.visited.stream().filter(s -> s.startsWith(city + ",")).count();
+            String text = left > 0 ? "Noch " + left + " Soldaten in der Stadt" : "Sucht die übrigen Stadtviertel ab";
+            if (left > 0 || sectors < 16) {
+                if (event.getSource().getEntity() instanceof Player player) {
+                    player.displayClientMessage(Component.literal(text), true);
+                }
+                return;
+            }
+            if (!data.visited.add("won" + city)) return;
+            for (ServerPlayer player : level.players()) {
+                if (player.distanceToSqr(soldier) > 350 * 350) continue;
+                player.connection.send(new ClientboundSetTitleTextPacket(Component.literal("§6Die Stadt ist erobert!")));
+                player.sendSystemMessage(Component.literal("§6Alle Soldaten sind besiegt. Arrakeen ist befreit!"));
+                player.playNotifySound(SoundEvents.RAID_HORN.value(), SoundSource.MASTER, 1f, 1f);
+                player.playNotifySound(SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundSource.MASTER, 1f, 1f);
+                level.sendParticles(player, ParticleTypes.TOTEM_OF_UNDYING, true,
+                        player.getX(), player.getY() + 3, player.getZ(), 300, 5, 3, 5, 0.4);
+            }
+        }
+
+        // ===== Kristallstaub-Sucht =====
+        @SubscribeEvent
+        public static void addiction(TickEvent.PlayerTickEvent event) {
+            Player player = event.player;
+            if (event.phase != TickEvent.Phase.END || player.level().isClientSide || player.tickCount % 40 != 0) return;
+            CompoundTag tag = player.getPersistentData();
+            if (tag.getBoolean("SandLife")) {
+                player.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, 400, 0, true, false));
+                player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 400, 0, true, false));
+                return;
+            }
+            if (!tag.getBoolean("SandAddicted") || player.isCreative() || player.isSpectator()) return;
+            int left = tag.getInt("SandTimer") - 40;
+            tag.putInt("SandTimer", Math.max(0, left));
+            if (left == 6000) player.displayClientMessage(Component.literal("Du verlangst nach Kristallstaub..."), false);
+            if (left <= 0 && player.getHealth() > 2f) {
+                player.displayClientMessage(Component.literal("Entzug! Nimm Kristallstaub."), true);
+                player.hurt(player.damageSources().magic(), Math.min(1f, player.getHealth() - 2f));
+            }
+        }
 
         @SubscribeEvent
         public static void sandDrop(BlockEvent.BreakEvent event) {
@@ -267,7 +338,10 @@ public class CommonEvents {
 
             WarData data = WarData.get(level);
             boolean seen = data.visited.contains(key);
+            boolean city = key.startsWith("city");
+            String cityKey = city ? key.split(",")[0] + "," + key.split(",")[1] : "";
             for (Slot slot : slots) {
+                if (city && slot.type() == SandWelt.SOLDIER.get() && data.visited.contains("won" + cityKey)) continue;
                 // Unterworfene Hoehlen bekommen keine neuen Nomaden
                 if (slot.type() == SandWelt.NOMAD.get() && data.conqueredNear(slot.x(), slot.z())) continue;
                 // Kriegsherr tot: in schon besuchten Gegenden kommen keine Soldaten zurueck
@@ -288,6 +362,11 @@ public class CommonEvents {
                         MobSpawnType.STRUCTURE, null, null);
                 mob.setPersistenceRequired();
                 if (mob instanceof DesertNomad nomad) nomad.applyRole(slot.role());
+                if (city && slot.type() == SandWelt.SOLDIER.get()) {
+                    mob.getPersistentData().putString("SandCity", cityKey);
+                    data.soldiers.add(cityKey + "|" + mob.getUUID());
+                    data.setDirty();
+                }
                 level.addFreshEntity(mob);
             }
             ACTIVE.add(key);
@@ -325,23 +404,27 @@ public class CommonEvents {
             if (Math.abs(px - cx) > 400 || Math.abs(pz - cz) > 400) return;
             for (int sx = -1; sx <= 1; sx += 2) {
                 for (int sz = -1; sz <= 1; sz += 2) {
-                    List<Slot> slots = new ArrayList<>();
-                    int number = 0;
-                    for (int i = 0; i < 8; i++) {
-                        for (int j = 0; j < 8; j++) {
-                            House h = house(level.getSeed(), cx, cz, sx, sz, i, j);
-                            if (h == null || h.type() >= 7 || number++ % 3 != 0) continue;
-                            int u = 4 + 12 * i + h.u0() + h.w() / 2;
-                            int v = 4 + 12 * j + h.v0();
-                            slots.add(new Slot(SandWelt.SOLDIER.get(), cx + sx * u, BASE + 1, cz + sz * (v - 1)));
-                            slots.add(new Slot(EntityType.VILLAGER, cx + sx * u, BASE + 1, cz + sz * (v + h.d() / 2)));
+                    for (int bi = 0; bi < 2; bi++) {
+                        for (int bj = 0; bj < 2; bj++) {
+                            List<Slot> slots = new ArrayList<>();
+                            for (int i = bi * 6; i < Math.min(11, bi * 6 + 6); i++) {
+                                for (int j = bj * 6; j < Math.min(11, bj * 6 + 6); j++) {
+                                    House h = house(level.getSeed(), cx, cz, sx, sz, i, j);
+                                    if (h == null || h.type() >= 7 || Math.floorMod(i + j * 2, 3) != 0) continue;
+                                    int u = 4 + 12 * i + h.u0() + h.w() / 2;
+                                    int v = 4 + 12 * j + h.v0();
+                                    slots.add(new Slot(SandWelt.SOLDIER.get(), cx + sx * u, BASE + 1, cz + sz * (v - 1)));
+                                    slots.add(new Slot(EntityType.VILLAGER, cx + sx * u, BASE + 1, cz + sz * (v + h.d() / 2)));
+                                }
+                            }
+                            if (bi == 0 && bj == 0) { // Palastwache
+                                slots.add(new Slot(SandWelt.SOLDIER.get(), cx + sx * 6, BASE + 1, cz + sz * 20));
+                                slots.add(new Slot(SandWelt.SOLDIER.get(), cx + sx * 7, BASE + 1, cz + sz * 44));
+                            }
+                            group(level, "city" + cx + "," + cz + "," + sx + "," + sz + "," + bi + bj, px, pz,
+                                    cx + sx * (40 + bi * 72), cz + sz * (40 + bj * 72), 180, 270, 48, slots, close);
                         }
                     }
-                    // Palastwache
-                    slots.add(new Slot(SandWelt.SOLDIER.get(), cx + sx * 6, BASE + 1, cz + sz * 20));
-                    slots.add(new Slot(SandWelt.SOLDIER.get(), cx + sx * 7, BASE + 1, cz + sz * 44));
-                    group(level, "city" + cx + "," + cz + "," + sx + "," + sz, px, pz,
-                            cx + sx * 53, cz + sz * 53, 110, 210, 54, slots, close);
                 }
             }
         }
@@ -368,7 +451,7 @@ public class CommonEvents {
                     int[] c = caveSite(level, i, j);
                     if (c.length == 0) continue;
                     List<Slot> slots = new ArrayList<>();
-                    int[] roles = {0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3, 3, 3, 3, 4, 4, 4, 2, 2, 2, 2, 2, 2};
+                    int[] roles = {0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3, 3, 3, 3, 4, 4, 4, 2, 2, 2, 2, 2, 2, 5};
                     for (int n = 0; n < roles.length; n++) {
                         int nx = c[0] - 10 + (n % 6) * 4;
                         int nz = c[1] - 7 + (n / 6) * 4 + 1;
@@ -387,7 +470,7 @@ public class CommonEvents {
                     int x = i * 384 + 60 + random.nextInt(264);
                     int z = j * 384 + 60 + random.nextInt(264);
                     int[] h = harvesterNear(x, z);
-                    if (cityDistance(x, z) < 200 || (h != null && Math.hypot(h[0] - x, h[1] - z) < 100)) continue;
+                    if (cityDistance(x, z) < CITY + 90 || (h != null && Math.hypot(h[0] - x, h[1] - z) < 100)) continue;
                     List<Slot> slots = new ArrayList<>();
                     for (int n = 0; n < 10; n++) {
                         slots.add(new Slot(SandWelt.SOLDIER.get(), x + (n % 5) * 2, 0, z + (n / 5) * 3));
@@ -403,13 +486,14 @@ public class CommonEvents {
     }
 
     static House house(long seed, int cx, int cz, int sx, int sz, int i, int j) {
-        if (i >= 8 || j >= 8 || (i < 4 && j < 4)) return null;
+        if (i >= 11 || j >= 11 || (i < 4 && j < 4)) return null;
+        if (sx != sz && i >= 7 && i <= 10 && j >= 1 && j <= 4) return null; // Platz fuer die Fabriken
         Random random = new Random(seed ^ (cx * 341873128712L + cz * 132897987541L
                 + (sx + 2) * 7919L + (sz + 5) * 104729L + i * 1299709L + j * 15485863L));
         random.nextInt();
         int w = 7 + random.nextInt(4);
         int d = 7 + random.nextInt(4);
-        int u0 = random.nextInt(12 - w);
+        int u0 = 1 + random.nextInt(Math.max(1, 11 - w)); // Spalte 0 bleibt fuer Laternen frei
         int v0 = 1 + random.nextInt(Math.max(1, 11 - d));
         int type = random.nextInt(8);
         int height = random.nextInt(3) == 0 ? 9 : 5 + random.nextInt(2);
@@ -430,6 +514,20 @@ public class CommonEvents {
     /** Kampfgleiter: steht auf seinen Kufen, bis ein Spieler einsteigt und ihn fliegt. */
     public static class Ornithopter extends PathfinderMob implements PlayerRideableJumping {
         private int rocketCooldown;
+        private int boost;
+
+        private boolean boosted() {
+            return entityData.get(BOOST);
+        }
+
+        private static final EntityDataAccessor<Boolean> BOOST =
+                SynchedEntityData.defineId(Ornithopter.class, EntityDataSerializers.BOOLEAN);
+
+        @Override
+        protected void defineSynchedData() {
+            super.defineSynchedData();
+            entityData.define(BOOST, false);
+        }
 
         // Leertaste: Minecraft meldet sie wie einen Pferdesprung an das Fahrzeug
         @Override
@@ -480,6 +578,16 @@ public class CommonEvents {
 
         @Override
         protected InteractionResult mobInteract(Player player, InteractionHand hand) {
+            ItemStack held = player.getItemInHand(hand);
+            if (held.is(SandWelt.FUEL.get())) {
+                if (!level().isClientSide) {
+                    held.shrink(1);
+                    boost = 2400;
+                    entityData.set(BOOST, true);
+                    player.displayClientMessage(Component.literal("Turbo für 2 Minuten!"), true);
+                }
+                return InteractionResult.sidedSuccess(level().isClientSide);
+            }
             if (getPassengers().size() >= 3 || player.isShiftKeyDown()) return InteractionResult.PASS;
             if (!level().isClientSide) player.startRiding(this);
             return InteractionResult.sidedSuccess(level().isClientSide);
@@ -524,6 +632,7 @@ public class CommonEvents {
             super.tick();
             setNoGravity(isVehicle());
             if (rocketCooldown > 0) rocketCooldown--;
+            if (!level().isClientSide && boost > 0 && --boost == 0) entityData.set(BOOST, false);
             if (isVehicle() && !onGround() && tickCount % 5 == 0) {
                 playSound(SoundEvents.PHANTOM_FLAP, 0.8f, 1.8f);
             }
@@ -538,7 +647,7 @@ public class CommonEvents {
                 setYRot(yaw);
                 yRotO = yBodyRot = yHeadRot = yaw;
                 float forward = pilot.zza > 0 ? 1f : pilot.zza < 0 ? -0.4f : 0f;
-                motion = motion.scale(0.86).add(pilot.getLookAngle().scale(forward * 0.17));
+                motion = motion.scale(0.86).add(pilot.getLookAngle().scale(forward * (boosted() ? 0.32 : 0.17)));
                 if (onGround() && motion.y < 0) motion = new Vec3(motion.x * 0.8, 0, motion.z * 0.8);
             } else {
                 motion = new Vec3(motion.x * 0.6, onGround() ? 0 : Math.max(-0.5, motion.y - 0.05), motion.z * 0.6);
@@ -580,6 +689,7 @@ public class CommonEvents {
         final Set<String> deaths = new HashSet<>();
         final Set<String> visited = new HashSet<>();
         final Set<String> conquered = new HashSet<>();
+        final Set<String> soldiers = new HashSet<>();
 
         public void conquer(int x, int z) {
             if (conquered.add(x + "," + z)) setDirty();
@@ -603,6 +713,7 @@ public class CommonEvents {
             read(tag, "deaths", data.deaths);
             read(tag, "visited", data.visited);
             read(tag, "conquered", data.conquered);
+            read(tag, "soldiers", data.soldiers);
             return data;
         }
 
@@ -623,6 +734,7 @@ public class CommonEvents {
             tag.put("deaths", write(deaths));
             tag.put("visited", write(visited));
             tag.put("conquered", write(conquered));
+            tag.put("soldiers", write(soldiers));
             return tag;
         }
 
@@ -786,7 +898,37 @@ public class CommonEvents {
                     for (int[] c : caves) cave(level, x, z, x - c[0], z - c[1]);
                 }
             }
+            if (cityDistance(x0, z0) > CITY + 50) {
+                RandomSource random = context.random();
+                if (random.nextInt(9) == 0) oil(level, x0 + 4 + random.nextInt(8), z0 + 4 + random.nextInt(8), random.nextInt(3) == 0);
+                if (random.nextInt(45) == 0) {
+                    int x = x0 + 8, z = z0 + 8;
+                    BabyWorm worm = SandWelt.BABY_WORM.get().create(level.getLevel());
+                    if (worm != null) {
+                        worm.moveTo(x + 0.5, level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z), z + 0.5, 0f, 0f);
+                        worm.setPersistenceRequired();
+                        level.addFreshEntity(worm);
+                    }
+                }
+            }
             return true;
+        }
+
+        private static void oil(WorldGenLevel level, int x, int z, boolean seep) {
+            int top = level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z) - 1;
+            BlockState oil = SandWelt.OIL_DEPOSIT.get().defaultBlockState();
+            for (int dx = -2; dx <= 2; dx++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dz = -2; dz <= 2; dz++) {
+                        if (dx * dx + dz * dz + dy * dy * 3 > 6) continue;
+                        BlockPos pos = new BlockPos(x + dx, top - 5 + dy, z + dz);
+                        if (!level.isEmptyBlock(pos)) level.setBlock(pos, oil, 2);
+                    }
+                }
+            }
+            if (seep) { // Oelfleck an der Oberflaeche verraet das Vorkommen
+                for (int y = top - 3; y <= top; y++) level.setBlock(new BlockPos(x, y, z), oil, 2);
+            }
         }
 
         // ---------- Stadt ----------
@@ -809,6 +951,22 @@ public class CommonEvents {
             boolean avenue = ax <= 3 || az <= 3;
             set(level, x, BASE, z, avenue ? (Math.min(ax, az) == 3 ? palaceStone : orange) : noise < 12 ? orange : light);
 
+            int m = Math.min(ax, az);
+            if (r >= CITY - 5 && m <= 13) { // Torhaus
+                if (m >= 7) {
+                    for (int h = 1; h <= 22; h++) set(level, x, BASE + h, z, h % 7 == 0 ? palaceStone : concrete);
+                    if ((ax + az) % 2 == 0) set(level, x, BASE + 23, z, palaceStone);
+                } else {
+                    int arch = m <= 3 ? 11 : 14 - m;
+                    for (int h = arch; h <= 15; h++) {
+                        set(level, x, BASE + h, z, h == arch ? SandWelt.DARK_METAL.get().defaultBlockState() : palaceStone);
+                    }
+                    if (m == 4 && r == CITY) set(level, x, BASE + arch - 1, z,
+                            Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true));
+                }
+                return;
+            }
+            if (factory(level, x, z, dx, dz)) return;
             if (r >= CITY - 3) { // Mauer mit Tuermen und vier Toren
                 boolean tower = (ax >= CITY - 5 && az >= CITY - 5) || Math.floorMod(Math.min(ax, az), 34) <= 3;
                 if (Math.min(ax, az) > 4 && (r >= CITY - 1 || tower)) {
@@ -846,6 +1004,66 @@ public class CommonEvents {
             Direction east = sx > 0 ? Direction.EAST : Direction.WEST;    // Richtung wachsendes u
             Direction south = sz > 0 ? Direction.SOUTH : Direction.NORTH; // Richtung wachsendes v
             building(level, x, z, cu - h.u0(), cv - h.v0(), h, east, south, noise);
+        }
+
+        /** Zwei Fabriken im Osten und Westen. */
+        private boolean factory(WorldGenLevel level, int x, int z, int dx, int dz) {
+            if (dx == 0 || dz == 0 || (dx > 0) == (dz > 0)) return false;
+            int side = dx > 0 ? 1 : -1;
+            int u = (Math.abs(dx) - 112) * side, v = Math.abs(dz) - 40;
+            if (Math.abs(u) > 18 || Math.abs(v) > 13) return false;
+            BlockState brick = Blocks.DEEPSLATE_BRICKS.defaultBlockState();
+            BlockState copper = Blocks.CUT_COPPER.defaultBlockState();
+            BlockState basalt = Blocks.POLISHED_BASALT.defaultBlockState();
+            int inward = -u * side;       // +18 = Seite zur Stadtmitte
+            boolean wall = Math.abs(u) == 18 || Math.abs(v) == 13;
+            set(level, x, BASE, z, Blocks.POLISHED_DEEPSLATE.defaultBlockState());
+            if (wall) {
+                boolean gate = inward == 18 && Math.abs(v) <= 3;
+                for (int h = 1; h <= 10; h++) {
+                    if (gate && h <= 5) continue;
+                    boolean window = h >= 3 && h <= 6 && !gate
+                            && Math.floorMod(Math.abs(v) == 13 ? u : v, 6) >= 2 && !(Math.abs(u) == 18 && Math.abs(v) >= 12);
+                    BlockState bars = Math.abs(v) == 13
+                            ? Blocks.IRON_BARS.defaultBlockState().setValue(IronBarsBlock.EAST, true).setValue(IronBarsBlock.WEST, true)
+                            : Blocks.IRON_BARS.defaultBlockState().setValue(IronBarsBlock.NORTH, true).setValue(IronBarsBlock.SOUTH, true);
+                    set(level, x, BASE + h, z, window ? bars : h == 8 || gate ? copper : brick);
+                }
+                return true;
+            }
+            set(level, x, BASE + 10, z, Math.abs(u) % 9 == 4 && Math.abs(v) <= 1 ? Blocks.IRON_TRAPDOOR.defaultBlockState() : brick);
+            // Schornsteine mit Rauch
+            if (Math.abs(Math.abs(u) - 12) <= 1 && Math.abs(v - 8) <= 1) {
+                for (int h = 1; h <= 19; h++) {
+                    if (u == 12 * Integer.signum(u) && v == 8 && h > 10) continue;
+                    set(level, x, BASE + h, z, h % 6 == 0 ? copper : basalt);
+                }
+                if (Math.abs(u) == 12 && v == 8) {
+                    set(level, x, BASE + 18, z, Blocks.HAY_BLOCK.defaultBlockState());
+                    set(level, x, BASE + 19, z, Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.SIGNAL_FIRE, true));
+                }
+                return true;
+            }
+            if (u == 0 && v == 0) {
+                set(level, x, BASE + 1, z, SandWelt.REFINERY.get().defaultBlockState());
+            } else if (Math.abs(v) == 12) {                         // Rohre
+                set(level, x, BASE + 2, z, copper);
+                set(level, x, BASE + 7, z, copper);
+                if (Math.floorMod(u, 7) == 0) for (int h = 1; h <= 9; h++) set(level, x, BASE + h, z, copper);
+            } else if (Math.abs(v) == 8 && Math.abs(u) <= 8 && Math.floorMod(u, 2) == 0) {
+                set(level, x, BASE + 1, z, Blocks.BLAST_FURNACE.defaultBlockState());
+            }
+            int tx = Math.abs(Math.abs(u) - 9), tz = Math.abs(v + 4); // vier Tanks
+            if (Math.max(tx, Math.abs(Math.abs(v) - 4)) <= 2) {
+                boolean shell = Math.max(tx, Math.abs(Math.abs(v) - 4)) == 2;
+                for (int h = 1; h <= 6; h++) {
+                    if (shell || h == 6) set(level, x, BASE + h, z, h == 3 ? Blocks.TINTED_GLASS.defaultBlockState() : copper);
+                }
+            }
+            if (Math.floorMod(u, 9) == 0 && Math.abs(v) == 3) {
+                set(level, x, BASE + 9, z, Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true));
+            }
+            return true;
         }
 
         private void building(WorldGenLevel level, int x, int z, int u, int v, House h,
@@ -951,13 +1169,13 @@ public class CommonEvents {
             } else if (u == w - 2 && v == 4) {
                 set(level, x, y, z, Blocks.BARREL.defaultBlockState());
                 set(level, x, y + 1, z, Blocks.LANTERN.defaultBlockState());
-            } else if (style == 0 && u == 1 && (v == d - 3 || v == d - 2)) {
+            } else if (u == 1 && (v == d - 3 || v == d - 2)) { // Bett in jedem Haus
                 bed(level, x, y, z, v == d - 2, south);
-            } else if (style == 1 && v == d - 2 && u < w - 3) {
+            } else if (style == 1 && v == d - 2 && u > 1 && u < w - 3) {
                 set(level, x, y, z, Blocks.BOOKSHELF.defaultBlockState());
                 set(level, x, y + 1, z, u % 2 == 0 ? Blocks.BOOKSHELF.defaultBlockState()
                         : Blocks.CANDLE.defaultBlockState().setValue(CandleBlock.LIT, true));
-            } else if (style == 2 && v == d - 2 && u < w - 3) {
+            } else if (style == 2 && v == d - 2 && u > 1 && u < w - 3) {
                 set(level, x, y, z, u == 1 ? Blocks.SMOKER.defaultBlockState()
                         : u == 2 ? Blocks.CAULDRON.defaultBlockState() : Blocks.BARREL.defaultBlockState());
             } else if (u >= 2 && u <= w - 3 && v >= 3 && v <= d - 3) {
@@ -1478,10 +1696,33 @@ public class CommonEvents {
         }
     }
 
-    /** Grosses Banner: Rechtsklick ruft den ganzen Stamm hierher. */
-    public static class TribeBanner extends Block {
+    /** Grosses Banner. Mit einem Minecraft-Banner anklicken: Muster uebernehmen.
+        Leere Hand: Stamm rufen. Schleichen + leere Hand: Umkreis waehlen. */
+    public static class TribeBanner extends Block implements net.minecraft.world.level.block.EntityBlock {
         public TribeBanner(Properties properties) {
             super(properties);
+            registerDefaultState(stateDefinition.any().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH));
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            builder.add(BlockStateProperties.HORIZONTAL_FACING);
+        }
+
+        @Override
+        public BlockState getStateForPlacement(BlockPlaceContext context) {
+            return defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING,
+                    context.getHorizontalDirection().getOpposite());
+        }
+
+        @Override
+        public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+            return new BannerEntity(pos, state);
+        }
+
+        @Override
+        public RenderShape getRenderShape(BlockState state) {
+            return RenderShape.ENTITYBLOCK_ANIMATED;
         }
 
         @Override
@@ -1492,15 +1733,61 @@ public class CommonEvents {
         @Override
         public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player,
                                      InteractionHand hand, BlockHitResult hit) {
-            if (level instanceof ServerLevel server) {
-                if (server.dimension() != SandWelt.DESERT_PLANET) {
-                    player.displayClientMessage(Component.literal("Das Banner wirkt nur auf dem Wüstenplaneten."), true);
-                } else {
-                    int count = TribeData.get(server).summon(server, player.getUUID(), pos);
-                    player.displayClientMessage(Component.literal(count + " Stammesmitglieder werden gerufen."), false);
-                }
+            ItemStack held = player.getItemInHand(hand);
+            if (!(level instanceof ServerLevel server)) return InteractionResult.SUCCESS;
+            if (held.getItem() instanceof BannerItem && level.getBlockEntity(pos) instanceof BannerEntity banner) {
+                banner.design = held.copyWithCount(1);
+                banner.setChanged();
+                level.sendBlockUpdated(pos, state, state, 3);
+            } else if (server.dimension() != SandWelt.DESERT_PLANET) {
+                player.displayClientMessage(Component.literal("Das Banner wirkt nur auf dem Wüstenplaneten."), true);
+            } else if (player.isShiftKeyDown()) {
+                int radius = TribeData.get(server).nextRadius(player.getUUID());
+                player.displayClientMessage(Component.literal("Lager-Umkreis: " + radius + " Blöcke"), true);
+            } else {
+                int count = TribeData.get(server).summon(server, player.getUUID(), pos);
+                player.displayClientMessage(Component.literal(count + " Stammesmitglieder werden gerufen."), false);
             }
-            return InteractionResult.sidedSuccess(level.isClientSide);
+            return InteractionResult.CONSUME;
+        }
+    }
+
+    public static class BannerEntity extends BlockEntity {
+        private ItemStack design = ItemStack.EMPTY;
+
+        public BannerEntity(BlockPos pos, BlockState state) {
+            super(SandWelt.BANNER_ENTITY.get(), pos, state);
+        }
+
+        public ItemStack design() {
+            return design;
+        }
+
+        @Override
+        protected void saveAdditional(CompoundTag tag) {
+            super.saveAdditional(tag);
+            tag.put("Design", design.save(new CompoundTag()));
+        }
+
+        @Override
+        public void load(CompoundTag tag) {
+            super.load(tag);
+            design = ItemStack.of(tag.getCompound("Design"));
+        }
+
+        @Override
+        public CompoundTag getUpdateTag() {
+            return saveWithoutMetadata();
+        }
+
+        @Override
+        public Packet<ClientGamePacketListener> getUpdatePacket() {
+            return ClientboundBlockEntityDataPacket.create(this);
+        }
+
+        @Override
+        public AABB getRenderBoundingBox() {
+            return new AABB(worldPosition).inflate(3, 7, 3);
         }
     }
 
@@ -1514,7 +1801,10 @@ public class CommonEvents {
         public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
             if (level instanceof ServerLevel server) {
                 ServerLevel desert = server.getServer().getLevel(SandWelt.DESERT_PLANET);
-                if (desert != null) {
+                if (desert != null && player.isShiftKeyDown()) {
+                    int n = server == desert ? TribeData.get(desert).callCaptains(desert, player.getUUID(), player.blockPosition()) : 0;
+                    player.displayClientMessage(Component.literal(n + " Vize-Anführer werden zu dir gerufen."), false);
+                } else if (desert != null) {
                     player.displayClientMessage(Component.literal(TribeData.get(desert).report(player.getUUID())), false);
                 }
             }
@@ -1575,22 +1865,49 @@ public class CommonEvents {
         }
     }
 
-    /** Alle Stammesmitglieder, auch die gerade nicht geladenen. */
+    /** Stamm: Mitglieder (auch nicht geladene), Lager, Umkreis und Gefallene. */
     public static class TribeData extends SavedData {
         private final Map<UUID, CompoundTag> members = new HashMap<>();
+        private final Map<UUID, BlockPos> camps = new HashMap<>();
+        private final Map<UUID, Integer> radii = new HashMap<>();
+        private final List<CompoundTag> fallen = new ArrayList<>();
         private static final Map<UUID, BlockPos> WAITING = new HashMap<>();
+        private static final Map<UUID, BlockPos> CALLED = new HashMap<>();
         private static final Set<Long> FORCED = new HashSet<>();
+        private static final int[] RADII = {16, 32, 64, 128, 200, 300, 400, 500};
         private static int timer;
 
         public static TribeData get(ServerLevel level) {
             return level.getDataStorage().computeIfAbsent(TribeData::load, TribeData::new, "sandwelt_tribe");
         }
 
-        public void update(UUID member, UUID owner, int role, BlockPos pos) {
+        public BlockPos camp(UUID owner) {
+            return camps.get(owner);
+        }
+
+        public int radius(UUID owner) {
+            return radii.getOrDefault(owner, 32);
+        }
+
+        int nextRadius(UUID owner) {
+            int next = RADII[0];
+            for (int value : RADII) {
+                if (value > radius(owner)) {
+                    next = value;
+                    break;
+                }
+            }
+            radii.put(owner, next);
+            setDirty();
+            return next;
+        }
+
+        public void update(UUID member, UUID owner, int role, String squad, BlockPos pos) {
             CompoundTag tag = new CompoundTag();
             tag.putUUID("Id", member);
             tag.putUUID("Owner", owner);
             tag.putInt("Role", role);
+            tag.putString("Squad", squad);
             tag.putLong("Pos", pos.asLong());
             members.put(member, tag);
             setDirty();
@@ -1600,56 +1917,130 @@ public class CommonEvents {
             if (members.remove(member) != null) setDirty();
         }
 
+        public void died(UUID owner, int role, String squad, long time) {
+            CompoundTag tag = new CompoundTag();
+            tag.putUUID("Owner", owner);
+            tag.putInt("Role", role);
+            tag.putString("Squad", squad);
+            tag.putLong("Time", time);
+            fallen.add(tag);
+            setDirty();
+        }
+
+        public void command(ServerLevel level, UUID owner, String squad, int order, BlockPos camp, int radius) {
+            for (CompoundTag tag : members.values()) {
+                if (tag.getUUID("Owner").equals(owner) && tag.getString("Squad").equals(squad) && tag.getInt("Role") == 0
+                        && level.getEntity(tag.getUUID("Id")) instanceof DesertNomad nomad) {
+                    nomad.obey(order, camp, radius);
+                }
+            }
+        }
+
         String report(UUID owner) {
-            int[] count = new int[5];
+            int[] count = new int[6];
             int total = 0;
             for (CompoundTag tag : members.values()) {
                 if (!tag.getUUID("Owner").equals(owner)) continue;
                 count[tag.getInt("Role")]++;
                 total++;
             }
-            return "Dein Stamm: " + total + " Mitglieder\nKrieger: " + count[0] + ", Frauen: " + count[3]
-                    + ", Männer: " + count[4] + ", Kinder: " + count[2];
+            return "Dein Stamm: " + total + " Mitglieder\nKrieger: " + count[0] + ", Vize: " + count[5]
+                    + ", Frauen: " + count[3] + ", Männer: " + count[4] + ", Kinder: " + count[2]
+                    + "\nSchleichen + Rechtsklick: Vize-Anführer rufen";
+        }
+
+        private void fetch(ServerLevel level, UUID member, CompoundTag tag) {
+            timer = 200;
+            if (level.getEntity(member) != null) return;
+            ChunkPos chunk = new ChunkPos(BlockPos.of(tag.getLong("Pos"))); // Gegend kurz laden
+            if (!level.getForcedChunks().contains(chunk.toLong())) {
+                level.setChunkForced(chunk.x, chunk.z, true);
+                FORCED.add(chunk.toLong());
+            }
         }
 
         int summon(ServerLevel level, UUID owner, BlockPos banner) {
+            camps.put(owner, banner.immutable());
+            setDirty();
             int total = 0;
-            timer = 200;
             for (Map.Entry<UUID, CompoundTag> entry : members.entrySet()) {
                 if (!entry.getValue().getUUID("Owner").equals(owner)) continue;
                 total++;
                 WAITING.put(entry.getKey(), banner);
-                if (level.getEntity(entry.getKey()) == null) { // Gegend kurz laden
-                    ChunkPos chunk = new ChunkPos(BlockPos.of(entry.getValue().getLong("Pos")));
-                    if (!level.getForcedChunks().contains(chunk.toLong())) {
-                        level.setChunkForced(chunk.x, chunk.z, true);
-                        FORCED.add(chunk.toLong());
-                    }
-                }
+                fetch(level, entry.getKey(), entry.getValue());
+            }
+            return total;
+        }
+
+        int callCaptains(ServerLevel level, UUID owner, BlockPos target) {
+            int total = 0;
+            for (Map.Entry<UUID, CompoundTag> entry : members.entrySet()) {
+                CompoundTag tag = entry.getValue();
+                if (!tag.getUUID("Owner").equals(owner) || tag.getInt("Role") != 5) continue;
+                total++;
+                CALLED.put(entry.getKey(), target);
+                fetch(level, entry.getKey(), tag);
             }
             return total;
         }
 
         static void tickSummons(MinecraftServer server) {
-            if (WAITING.isEmpty() && FORCED.isEmpty()) return;
             ServerLevel level = server.getLevel(SandWelt.DESERT_PLANET);
             if (level == null) return;
+            if (level.getGameTime() % 100 == 0) get(level).revive(level);
+            if (WAITING.isEmpty() && CALLED.isEmpty() && FORCED.isEmpty()) return;
+            TribeData data = get(level);
             WAITING.entrySet().removeIf(entry -> {
                 if (!(level.getEntity(entry.getKey()) instanceof DesertNomad nomad)) return false;
-                nomad.goHome(entry.getValue());
+                CompoundTag tag = data.members.get(entry.getKey());
+                nomad.goHome(entry.getValue(), tag == null ? 32 : data.radius(tag.getUUID("Owner")));
                 return true;
             });
-            if (--timer <= 0 || WAITING.isEmpty()) {
+            CALLED.entrySet().removeIf(entry -> {
+                if (!(level.getEntity(entry.getKey()) instanceof DesertNomad nomad)) return false;
+                nomad.comeTo(entry.getValue());
+                return true;
+            });
+            if (--timer <= 0 || (WAITING.isEmpty() && CALLED.isEmpty())) {
                 for (long key : FORCED) level.setChunkForced(ChunkPos.getX(key), ChunkPos.getZ(key), false);
                 FORCED.clear();
                 WAITING.clear();
+                CALLED.clear();
             }
+        }
+
+        /** Gefallene kehren nach 30 Sekunden am Banner zurueck. */
+        private void revive(ServerLevel level) {
+            fallen.removeIf(tag -> {
+                BlockPos camp = camps.get(tag.getUUID("Owner"));
+                if (camp == null || level.getGameTime() - tag.getLong("Time") < 600
+                        || !level.hasChunk(camp.getX() >> 4, camp.getZ() >> 4)
+                        || !level.getBlockState(camp).is(SandWelt.TRIBE_BANNER.get())) return false;
+                DesertNomad nomad = SandWelt.NOMAD.get().create(level);
+                if (nomad == null) return false;
+                nomad.moveTo(camp.getX() + 1.5, camp.getY(), camp.getZ() + 0.5, 0f, 0f);
+                nomad.applyRole(tag.getInt("Role"));
+                nomad.setPersistenceRequired();
+                level.addFreshEntity(nomad);
+                nomad.join(tag.getUUID("Owner"), tag.getString("Squad"), 0);
+                nomad.goHome(camp, radius(tag.getUUID("Owner")));
+                setDirty();
+                return true;
+            });
         }
 
         private static TribeData load(CompoundTag tag) {
             TribeData data = new TribeData();
             ListTag list = tag.getList("Members", Tag.TAG_COMPOUND);
             for (int i = 0; i < list.size(); i++) data.members.put(list.getCompound(i).getUUID("Id"), list.getCompound(i));
+            ListTag camps = tag.getList("Camps", Tag.TAG_COMPOUND);
+            for (int i = 0; i < camps.size(); i++) {
+                CompoundTag camp = camps.getCompound(i);
+                if (camp.contains("Pos")) data.camps.put(camp.getUUID("Owner"), BlockPos.of(camp.getLong("Pos")));
+                if (camp.contains("Radius")) data.radii.put(camp.getUUID("Owner"), camp.getInt("Radius"));
+            }
+            ListTag dead = tag.getList("Fallen", Tag.TAG_COMPOUND);
+            for (int i = 0; i < dead.size(); i++) data.fallen.add(dead.getCompound(i));
             return data;
         }
 
@@ -1658,7 +2049,171 @@ public class CommonEvents {
             ListTag list = new ListTag();
             list.addAll(members.values());
             tag.put("Members", list);
+            ListTag places = new ListTag();
+            Set<UUID> owners = new HashSet<>(camps.keySet());
+            owners.addAll(radii.keySet());
+            for (UUID owner : owners) {
+                CompoundTag camp = new CompoundTag();
+                camp.putUUID("Owner", owner);
+                if (camps.containsKey(owner)) camp.putLong("Pos", camps.get(owner).asLong());
+                camp.putInt("Radius", radius(owner));
+                places.add(camp);
+            }
+            tag.put("Camps", places);
+            ListTag dead = new ListTag();
+            dead.addAll(fallen);
+            tag.put("Fallen", dead);
             return tag;
+        }
+    }
+
+
+    /** Raffinerie: nur in den Stadtfabriken. Rohoel in der Hand, Kristallstaub im Inventar. */
+    public static class Refinery extends Block {
+        public Refinery(Properties properties) {
+            super(properties);
+            registerDefaultState(stateDefinition.any().setValue(BlockStateProperties.AGE_15, 0)
+                    .setValue(BlockStateProperties.LEVEL, 0));
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            builder.add(BlockStateProperties.AGE_15, BlockStateProperties.LEVEL);
+        }
+
+        private static boolean inFactory(Level level, BlockPos pos) {
+            int dx = pos.getX() - (Math.floorDiv(pos.getX() - 384 + 768, 1536) * 1536 + 384);
+            int dz = pos.getZ() - (Math.floorDiv(pos.getZ() - 384 + 768, 1536) * 1536 + 384);
+            return level.dimension() == SandWelt.DESERT_PLANET && (long) dx * dz < 0
+                    && Math.abs(Math.abs(dx) - 112) <= 18 && Math.abs(Math.abs(dz) - 40) <= 13;
+        }
+
+        @Override
+        public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player,
+                                     InteractionHand hand, BlockHitResult hit) {
+            if (level.isClientSide) return InteractionResult.SUCCESS;
+            ItemStack oil = player.getItemInHand(hand);
+            int dust = player.getInventory().countItem(SandWelt.ENERGY_DUST.get());
+            String problem = !inFactory(level, pos) ? "Die Raffinerie arbeitet nur in den Fabriken der Stadt."
+                    : state.getValue(BlockStateProperties.AGE_15) > 0 ? "Die Maschine läuft bereits."
+                    : !oil.is(SandWelt.CRUDE_OIL.get()) || dust == 0 ? "Rohöl in die Hand nehmen, Kristallstaub dabeihaben." : null;
+            if (problem != null) {
+                player.displayClientMessage(Component.literal(problem), true);
+                return InteractionResult.CONSUME;
+            }
+            int batch = Math.min(8, Math.min(oil.getCount(), dust));
+            oil.shrink(batch);
+            int open = batch;
+            for (int i = 0; i < player.getInventory().getContainerSize() && open > 0; i++) {
+                ItemStack stack = player.getInventory().getItem(i);
+                if (!stack.is(SandWelt.ENERGY_DUST.get())) continue;
+                int take = Math.min(open, stack.getCount());
+                stack.shrink(take);
+                open -= take;
+            }
+            level.setBlock(pos, state.setValue(BlockStateProperties.AGE_15, 1).setValue(BlockStateProperties.LEVEL, batch), 3);
+            level.scheduleTick(pos, this, 20);
+            return InteractionResult.CONSUME;
+        }
+
+        @Override
+        public void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+            int age = state.getValue(BlockStateProperties.AGE_15);
+            if (age == 0) return;
+            level.playSound(null, pos, SoundEvents.BLASTFURNACE_FIRE_CRACKLE, SoundSource.BLOCKS, 2f, 1f);
+            level.playSound(null, pos, SoundEvents.PISTON_EXTEND, SoundSource.BLOCKS, 0.5f, 0.6f);
+            double x = pos.getX() + 0.5, y = pos.getY() + 1.1, z = pos.getZ() + 0.5;
+            level.sendParticles(ParticleTypes.LARGE_SMOKE, x, y, z, 10, 0.3, 0.4, 0.3, 0.02);
+            level.sendParticles(ParticleTypes.ELECTRIC_SPARK, x, y, z, 14, 0.4, 0.3, 0.4, 0.1);
+            if (age < 10) {
+                level.setBlock(pos, state.setValue(BlockStateProperties.AGE_15, age + 1), 3);
+                level.scheduleTick(pos, this, 20);
+                return;
+            }
+            popResource(level, pos.above(), new ItemStack(SandWelt.FUEL.get(), Math.max(1, state.getValue(BlockStateProperties.LEVEL))));
+            level.setBlock(pos, defaultBlockState(), 3);
+        }
+    }
+
+    /** Kleiner Sandwurm, den man mit leerer Hand einfangen kann. */
+    public static class BabyWorm extends PathfinderMob {
+        public BabyWorm(EntityType<? extends BabyWorm> type, Level level) {
+            super(type, level);
+        }
+
+        public static AttributeSupplier.Builder createAttributes() {
+            return Mob.createMobAttributes().add(Attributes.MAX_HEALTH, 10).add(Attributes.MOVEMENT_SPEED, 0.2);
+        }
+
+        @Override
+        protected void registerGoals() {
+            goalSelector.addGoal(1, new PanicGoal(this, 1.5));
+            goalSelector.addGoal(2, new WaterAvoidingRandomStrollGoal(this, 1.0));
+        }
+
+        @Override
+        protected InteractionResult mobInteract(Player player, InteractionHand hand) {
+            if (!player.getItemInHand(hand).isEmpty()) return super.mobInteract(player, hand);
+            if (!level().isClientSide) {
+                player.setItemInHand(hand, new ItemStack(SandWelt.BABY_WORM_ITEM.get()));
+                discard();
+            }
+            return InteractionResult.sidedSuccess(level().isClientSide);
+        }
+
+        @Override
+        public boolean removeWhenFarAway(double distance) {
+            return false;
+        }
+    }
+
+    /** Ins Wasser geworfen wird daraus das Wasser des Lebens. */
+    public static class BabyWormItem extends Item {
+        public BabyWormItem(Properties properties) {
+            super(properties);
+        }
+
+        @Override
+        public boolean onEntityItemUpdate(ItemStack stack, ItemEntity entity) {
+            if (!entity.level().isClientSide && entity.isInWater()) {
+                entity.setItem(new ItemStack(SandWelt.WATER_OF_LIFE.get(), stack.getCount()));
+                entity.playSound(SoundEvents.BOTTLE_FILL, 1f, 0.8f);
+            }
+            return false;
+        }
+    }
+
+    public static class WaterOfLife extends Item {
+        public WaterOfLife(Properties properties) {
+            super(properties);
+        }
+
+        @Override
+        public UseAnim getUseAnimation(ItemStack stack) {
+            return UseAnim.DRINK;
+        }
+
+        @Override
+        public int getUseDuration(ItemStack stack) {
+            return 32;
+        }
+
+        @Override
+        public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+            return ItemUtils.startUsingInstantly(level, player, hand);
+        }
+
+        @Override
+        public ItemStack finishUsingItem(ItemStack stack, Level level, LivingEntity user) {
+            if (!level.isClientSide && user instanceof Player player) {
+                player.getPersistentData().putBoolean("SandLife", true);
+                player.getPersistentData().putBoolean("SandAddicted", false);
+                player.displayClientMessage(Component.literal("Die Sucht ist gebändigt. Du siehst klar."), false);
+                stack.shrink(1);
+                if (stack.isEmpty()) return new ItemStack(net.minecraft.world.item.Items.GLASS_BOTTLE);
+                player.getInventory().add(new ItemStack(net.minecraft.world.item.Items.GLASS_BOTTLE));
+            }
+            return stack;
         }
     }
 }

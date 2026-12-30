@@ -22,7 +22,7 @@ public class SandwormRenderer extends MobRenderer<Sandworm, SandwormModel> {
         pose.scale(1.5f * size, 1.5f * size, 1.5f * size);
         // Beim Auftauchen von unten aus dem Sand heben
         float progress = entity.getEmergeProgress(partialTick);
-        pose.translate(0f, progress * 2.8f, 0f);
+        pose.translate(0f, 1.25f + progress * 1.6f, 0f); // halb im Sand versunken
     }
 
     @Override

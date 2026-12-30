@@ -24,6 +24,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.levelgen.Heightmap;
 
 import javax.annotation.Nullable;
 import java.util.EnumSet;
@@ -41,6 +42,8 @@ public class DesertNomad extends PathfinderMob {
     private int order = FOLLOW;
     private BlockPos post;  // Wachposten oder Stammeslager
     private BlockPos bed;
+    private int campRadius = 32;
+    private String squad = "";  // Hoehle, zu der der Nomade gehoert
 
     public DesertNomad(EntityType<? extends DesertNomad> type, Level level) {
         super(type, level);
@@ -66,7 +69,7 @@ public class DesertNomad extends PathfinderMob {
     }
 
     private boolean fighter() {
-        return role() == 0 || role() == 1;
+        return role() == 0 || role() == 1 || role() == 5;
     }
 
     @Override
@@ -95,7 +98,13 @@ public class DesertNomad extends PathfinderMob {
     public void applyRole(int role) {
         entityData.set(ROLE, role);
         refreshDimensions();
-        boolean armed = role == 0 || role == 1;
+        boolean armed = role == 0 || role == 1 || role == 5;
+        if (role == 5) {
+            getAttribute(Attributes.MAX_HEALTH).setBaseValue(60);
+            setHealth(getMaxHealth());
+            setCustomName(Component.literal("Vize-Anführer"));
+            setCustomNameVisible(true);
+        }
         setItemSlot(EquipmentSlot.MAINHAND, armed ? new ItemStack(SandWelt.BONE_DAGGER.get()) : ItemStack.EMPTY);
         setDropChance(EquipmentSlot.MAINHAND, 0f);
         if (role == 1) {
@@ -116,20 +125,55 @@ public class DesertNomad extends PathfinderMob {
         bed = pos.immutable();
     }
 
-    public void goHome(BlockPos banner) {
+    /** Teleport ins Lager: verteilt im Umkreis, nicht dicht am Banner. */
+    public void goHome(BlockPos banner, int radius) {
         order = HOME;
         post = banner.immutable();
+        campRadius = radius;
+        int spread = Math.min(radius, 40);
+        int x = banner.getX() + random.nextInt(spread * 2 + 1) - spread;
+        int z = banner.getZ() + random.nextInt(spread * 2 + 1) - spread;
+        int y = level().hasChunk(x >> 4, z >> 4)
+                ? level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) : banner.getY();
+        moveNow(x + 0.5, y, z + 0.5);
+    }
+
+    public void comeTo(BlockPos pos) {
+        order = FOLLOW;
+        moveNow(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+    }
+
+    private void moveNow(double x, double y, double z) {
         stopSleeping();
         stopRiding();
         setTarget(null);
-        teleportTo(banner.getX() + random.nextInt(7) - 3 + 0.5, banner.getY(), banner.getZ() + random.nextInt(7) - 3 + 0.5);
+        teleportTo(x, y, z);
         getNavigation().stop();
         remember();
     }
 
+    public void join(UUID owner, String squadKey, int newOrder) {
+        leader = owner;
+        squad = squadKey;
+        order = newOrder;
+        post = blockPosition();
+        setTarget(null);
+        remember();
+    }
+
+    /** Befehl ueber den Vize-Anfuehrer. */
+    public void obey(int newOrder, BlockPos camp, int radius) {
+        order = newOrder;
+        stopRiding();
+        getNavigation().stop();
+        campRadius = radius;
+        if (newOrder == GUARD) post = blockPosition();
+        if (newOrder == HOME && camp != null) post = camp;
+    }
+
     private void remember() {
         if (leader != null && level() instanceof ServerLevel server) {
-            CommonEvents.TribeData.get(server).update(getUUID(), leader, role(), blockPosition());
+            CommonEvents.TribeData.get(server).update(getUUID(), leader, role(), squad, blockPosition());
         }
     }
 
@@ -183,19 +227,19 @@ public class DesertNomad extends PathfinderMob {
             held.getOrCreateTag().putUUID("Nomad", getUUID());
             player.displayClientMessage(Component.literal("Ausgewählt. Klicke jetzt ein Bett mit dem Buch an."), true);
         } else if (member) {
-            order = (order + 1) % 3;
-            stopRiding();
-            getNavigation().stop();
-            String text;
-            if (order == GUARD) {
-                post = blockPosition();
-                text = "Ich bleibe hier und halte Wache.";
-            } else if (order == HOME) {
-                BlockPos camp = post;
-                text = camp == null ? "Stelle ein Stammes-Banner auf und klicke es an." : "Ich kehre zum Stamm zurück.";
-            } else {
-                text = "Ich folge dir.";
+            int next = (order + 1) % 3;
+            BlockPos camp = null;
+            int radius = 32;
+            if (level() instanceof ServerLevel server) {
+                CommonEvents.TribeData data = CommonEvents.TribeData.get(server);
+                camp = data.camp(leader);
+                radius = data.radius(leader);
+                if (role() == 5) data.command(server, leader, squad, next, camp, radius);
             }
+            obey(next, camp, radius);
+            String text = next == GUARD ? "Ich bleibe hier und halte Wache." : next == FOLLOW ? "Ich folge dir."
+                    : camp == null ? "Stelle erst ein Stammes-Banner auf." : "Zurück ins Lager.";
+            if (role() == 5) text = "Trupp: " + text;
             player.displayClientMessage(Component.literal(text), true);
         } else {
             challenger = player.getUUID();
@@ -256,17 +300,16 @@ public class DesertNomad extends PathfinderMob {
     public void die(DamageSource source) {
         super.die(source);
         if (!(level() instanceof ServerLevel server)) return;
-        CommonEvents.TribeData.get(server).remove(getUUID());
+        CommonEvents.TribeData tribe = CommonEvents.TribeData.get(server);
+        tribe.remove(getUUID());
+        if (leader != null && role() != 1) tribe.died(leader, role(), squad, server.getGameTime());
         if (role() != 1 || !(source.getEntity() instanceof Player player)) return;
         CommonEvents.WarData.get(server).conquer(getBlockX(), getBlockZ());
+        String cave = getBlockX() + "," + getBlockZ();
         for (DesertNomad nomad : server.getEntitiesOfClass(DesertNomad.class, getBoundingBox().inflate(48))) {
             if (nomad == this || nomad.role() == 1) continue;
-            nomad.leader = player.getUUID();
-            // Krieger folgen, alle anderen bleiben in der Hoehle
-            nomad.order = nomad.role() == 0 ? FOLLOW : GUARD;
-            nomad.post = nomad.blockPosition();
-            nomad.setTarget(null);
-            nomad.remember();
+            // Krieger und Vize folgen, alle anderen bleiben in der Hoehle
+            nomad.join(player.getUUID(), cave, nomad.fighter() ? FOLLOW : GUARD);
         }
         player.displayClientMessage(Component.literal("Die Höhle gehört jetzt zu deinem Stamm!"), false);
     }
@@ -283,7 +326,7 @@ public class DesertNomad extends PathfinderMob {
                 Player player = level().getPlayerByUUID(leader);
                 return player != null && !player.isSpectator() && distanceToSqr(player) > 36;
             }
-            double limit = order == GUARD ? 4 : 144;
+            double limit = order == GUARD ? 4 : (double) campRadius * campRadius;
             return post != null && distanceToSqr(post.getX() + 0.5, post.getY(), post.getZ() + 0.5) > limit
                     && !(bed != null && !level().isDay());
         }
@@ -318,6 +361,8 @@ public class DesertNomad extends PathfinderMob {
         super.addAdditionalSaveData(tag);
         tag.putInt("Role", role());
         tag.putInt("Order", order);
+        tag.putString("Squad", squad);
+        tag.putInt("Camp", campRadius);
         if (leader != null) tag.putUUID("Leader", leader);
         if (post != null) tag.putLong("Post", post.asLong());
         if (bed != null) tag.putLong("Bed", bed.asLong());
@@ -333,6 +378,8 @@ public class DesertNomad extends PathfinderMob {
         entityData.set(ROLE, role);
         refreshDimensions();
         order = tag.getInt("Order");
+        squad = tag.getString("Squad");
+        if (tag.contains("Camp")) campRadius = tag.getInt("Camp");
         if (tag.hasUUID("Leader")) leader = tag.getUUID("Leader");
         if (tag.contains("Post")) post = BlockPos.of(tag.getLong("Post"));
         if (tag.contains("Bed")) bed = BlockPos.of(tag.getLong("Bed"));

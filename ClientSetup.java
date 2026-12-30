@@ -5,6 +5,18 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import de.sandwelt.CommonEvents;
 import de.sandwelt.SandWelt;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.blockentity.BannerRenderer;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
+import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.client.resources.model.ModelBakery;
+import net.minecraft.world.item.BannerItem;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.entity.BannerBlockEntity;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.client.renderer.entity.ThrownItemRenderer;
 import de.sandwelt.entity.DesertNomad;
 import de.sandwelt.entity.DesertSoldier;
@@ -38,6 +50,8 @@ public class ClientSetup {
 
     private static final ModelLayerLocation WARLORD = layer("warlord");
 
+    private static final ModelLayerLocation BABY = layer("baby_worm");
+
     private static ModelLayerLocation layer(String name) {
         return new ModelLayerLocation(new ResourceLocation(SandWelt.ID, name), "main");
     }
@@ -49,6 +63,7 @@ public class ClientSetup {
         event.registerLayerDefinition(NOMAD, () -> person(false));
         event.registerLayerDefinition(ORNITHOPTER, ClientSetup::ornithopter);
         event.registerLayerDefinition(WARLORD, ClientSetup::warlord);
+        event.registerLayerDefinition(BABY, ClientSetup::babyWorm);
     }
 
     @SubscribeEvent
@@ -60,6 +75,8 @@ public class ClientSetup {
         event.registerEntityRenderer(SandWelt.ROCKET.get(), ctx -> new ThrownItemRenderer<>(ctx, 2f, true));
         event.registerEntityRenderer(SandWelt.ORNITHOPTER.get(), OrnithopterRenderer::new);
         event.registerEntityRenderer(SandWelt.WARLORD.get(), WarlordRenderer::new);
+        event.registerEntityRenderer(SandWelt.BABY_WORM.get(), BabyWormRenderer::new);
+        event.registerBlockEntityRenderer(SandWelt.BANNER_ENTITY.get(), BannerDrawing::new);
     }
 
     private static ResourceLocation skin(String name) {
@@ -343,6 +360,91 @@ public class ClientSetup {
         @Override
         public ResourceLocation getTextureLocation(CommonEvents.Ornithopter entity) {
             return TEXTURE;
+        }
+    }
+
+    private static LayerDefinition babyWorm() {
+        MeshDefinition mesh = new MeshDefinition();
+        PartDefinition root = mesh.getRoot();
+        for (int i = 0; i < 5; i++) {
+            float w = 8 - i;
+            root.addOrReplaceChild("s" + i, CubeListBuilder.create().texOffs(i == 0 ? 8 : 0, i == 0 ? 112 : 60)
+                    .addBox(-w / 2, -w, -3.5f, w, w, 7), PartPose.offset(0, 24, -12 + i * 6.5f));
+        }
+        return LayerDefinition.create(mesh, 128, 128);
+    }
+
+    private static class BabyWormModel extends HierarchicalModel<CommonEvents.BabyWorm> {
+        private final ModelPart root;
+
+        BabyWormModel(ModelPart root) {
+            this.root = root;
+        }
+
+        @Override
+        public ModelPart root() {
+            return root;
+        }
+
+        @Override
+        public void setupAnim(CommonEvents.BabyWorm worm, float limbSwing, float amount, float age, float yaw, float pitch) {
+            for (int i = 1; i < 5; i++) {
+                root.getChild("s" + i).y = 24 + Math.max(0f, Mth.sin(i * 0.9f - limbSwing * 1.5f)) * 2f * amount;
+            }
+        }
+    }
+
+    private static class BabyWormRenderer extends MobRenderer<CommonEvents.BabyWorm, BabyWormModel> {
+        BabyWormRenderer(EntityRendererProvider.Context context) {
+            super(context, new BabyWormModel(context.bakeLayer(BABY)), 0.3f);
+        }
+
+        @Override
+        public ResourceLocation getTextureLocation(CommonEvents.BabyWorm worm) {
+            return skin("sandworm");
+        }
+    }
+
+    /** Zeichnet das Stammes-Banner doppelt so gross wie ein Minecraft-Banner, mit eigenem Muster. */
+    private static class BannerDrawing implements BlockEntityRenderer<CommonEvents.BannerEntity> {
+        private final ModelPart flag, pole, bar;
+
+        BannerDrawing(BlockEntityRendererProvider.Context context) {
+            ModelPart banner = context.bakeLayer(ModelLayers.BANNER);
+            flag = banner.getChild("flag");
+            pole = banner.getChild("pole");
+            bar = banner.getChild("bar");
+        }
+
+        @Override
+        public void render(CommonEvents.BannerEntity entity, float partialTick, PoseStack pose,
+                           MultiBufferSource buffers, int light, int overlay) {
+            ItemStack design = entity.design();
+            DyeColor color = DyeColor.ORANGE;
+            net.minecraft.nbt.ListTag patterns = null;
+            if (design.getItem() instanceof BannerItem item) {
+                color = item.getColor();
+                patterns = BannerBlockEntity.getItemPatterns(design);
+            }
+            pose.pushPose();
+            pose.translate(0.5, 1.5, 0.5);
+            pose.mulPose(Axis.YP.rotationDegrees(
+                    -entity.getBlockState().getValue(BlockStateProperties.HORIZONTAL_FACING).toYRot()));
+            pose.scale(2f, -2f, -2f);
+            VertexConsumer wood = ModelBakery.BANNER_BASE.buffer(buffers, RenderType::entitySolid);
+            pole.render(pose, wood, light, overlay);
+            bar.render(pose, wood, light, overlay);
+            long time = entity.getLevel() == null ? 0 : entity.getLevel().getGameTime();
+            flag.xRot = (-0.0125f + 0.01f * Mth.cos((time % 100 + partialTick) / 100f * Mth.TWO_PI)) * Mth.PI;
+            flag.y = -32f;
+            BannerRenderer.renderPatterns(pose, buffers, light, overlay, flag, ModelBakery.BANNER_BASE, true,
+                    BannerBlockEntity.createPatterns(color, patterns));
+            pose.popPose();
+        }
+
+        @Override
+        public boolean shouldRenderOffScreen(CommonEvents.BannerEntity entity) {
+            return true;
         }
     }
 }

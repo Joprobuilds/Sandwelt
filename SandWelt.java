@@ -100,6 +100,28 @@ public class SandWelt {
     public static final RegistryObject<Item> IMPURE_DUST = ITEMS.register("impure_dust",
             () -> new Item(new Item.Properties()));
 
+    public static final DeferredRegister<net.minecraft.world.level.block.entity.BlockEntityType<?>> BLOCK_ENTITIES =
+            DeferredRegister.create(ForgeRegistries.BLOCK_ENTITY_TYPES, ID);
+    public static final RegistryObject<net.minecraft.world.level.block.entity.BlockEntityType<CommonEvents.BannerEntity>> BANNER_ENTITY =
+            BLOCK_ENTITIES.register("tribe_banner", () -> net.minecraft.world.level.block.entity.BlockEntityType.Builder
+                    .of(CommonEvents.BannerEntity::new, TRIBE_BANNER.get()).build(null));
+    public static final RegistryObject<Block> OIL_DEPOSIT = block("oil_deposit",
+            () -> new Block(BlockBehaviour.Properties.of().strength(1f).sound(SoundType.SAND)));
+    public static final RegistryObject<Block> REFINERY = block("refinery",
+            () -> new CommonEvents.Refinery(BlockBehaviour.Properties.of().strength(-1f, 3600000f).sound(SoundType.METAL)));
+    public static final RegistryObject<Item> CRUDE_OIL = ITEMS.register("crude_oil", () -> new Item(new Item.Properties()));
+    public static final RegistryObject<Item> FUEL = ITEMS.register("fuel", () -> new Item(new Item.Properties()));
+    public static final RegistryObject<Item> RAW_WORM_MEAT = ITEMS.register("raw_worm_meat",
+            () -> new Item(new Item.Properties().food(new FoodProperties.Builder().nutrition(4).saturationMod(0.4f).meat().build())));
+    public static final RegistryObject<EntityType<CommonEvents.BabyWorm>> BABY_WORM = ENTITIES.register("baby_worm",
+            () -> EntityType.Builder.of(CommonEvents.BabyWorm::new, MobCategory.CREATURE).sized(0.9f, 0.45f).build("baby_worm"));
+    public static final RegistryObject<Item> BABY_WORM_ITEM = ITEMS.register("baby_worm",
+            () -> new CommonEvents.BabyWormItem(new Item.Properties().stacksTo(1)));
+    public static final RegistryObject<Item> BABY_WORM_EGG = ITEMS.register("baby_worm_spawn_egg",
+            () -> new ForgeSpawnEggItem(BABY_WORM, 0xc89c68, 0x6a3020, new Item.Properties()));
+    public static final RegistryObject<Item> WATER_OF_LIFE = ITEMS.register("water_of_life",
+            () -> new CommonEvents.WaterOfLife(new Item.Properties().stacksTo(1)));
+
     public static final DeferredRegister<Codec<? extends DensityFunction>> DENSITY =
             DeferredRegister.create(Registries.DENSITY_FUNCTION_TYPE, ID);
     public static final RegistryObject<Codec<? extends DensityFunction>> CITY_MASK =
@@ -183,6 +205,7 @@ public class SandWelt {
         ENTITIES.register(bus);
         TABS.register(bus);
         FEATURES.register(bus);
+        BLOCK_ENTITIES.register(bus);
         DENSITY.register(bus);
     }
 

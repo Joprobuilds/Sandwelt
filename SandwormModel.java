@@ -9,6 +9,7 @@ import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.model.geom.builders.*;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 
 public class SandwormModel extends HierarchicalModel<Sandworm> {
     public static final ModelLayerLocation LAYER =
@@ -28,12 +29,18 @@ public class SandwormModel extends HierarchicalModel<Sandworm> {
                 CubeListBuilder.create().texOffs(0, 0).addBox(-20, -20, -8, 40, 40, 16),
                 PartPose.offset(0, 4, -20));
 
-        // Zaehne rund um das Maul
-        for (int i = 0; i < 12; i++) {
-            float angle = i * Mth.TWO_PI / 12;
-            head.addOrReplaceChild("tooth" + i,
-                    CubeListBuilder.create().texOffs(0, 112).addBox(-2, -3, -6, 4, 6, 4),
-                    PartPose.offsetAndRotation(Mth.cos(angle) * 15, Mth.sin(angle) * 15, -4, 0, 0, angle));
+        // Zwei Zahnkraenze, nach innen gerichtet und in den Schlund gebogen
+        for (int ring = 0; ring < 2; ring++) {
+            int count = ring == 0 ? 18 : 12;
+            float radius = ring == 0 ? 17 : 11;
+            for (int i = 0; i < count; i++) {
+                float angle = i * Mth.TWO_PI / count + ring * 0.2f;
+                PartDefinition tooth = head.addOrReplaceChild("tooth" + ring + "_" + i,
+                        CubeListBuilder.create().texOffs(0, 112).addBox(-6, -1.5f, -1.5f, 6, 3, 3),
+                        PartPose.offsetAndRotation(Mth.cos(angle) * radius, Mth.sin(angle) * radius, -9 + ring * 0.5f, 0, 0, angle));
+                tooth.addOrReplaceChild("tip", CubeListBuilder.create().texOffs(0, 112).addBox(-5, -1, -1, 5, 2, 2),
+                        PartPose.offsetAndRotation(-5.5f, 0, 0, 0, 0.75f, 0));
+            }
         }
 
         for (int i = 0; i < SEGMENTS; i++) {
@@ -50,11 +57,33 @@ public class SandwormModel extends HierarchicalModel<Sandworm> {
         return root;
     }
 
+    /** Die Glieder folgen wie Waggons dem Weg des Kopfes und tauchen dabei durch den Sand. */
     @Override
     public void setupAnim(Sandworm entity, float limbSwing, float limbSwingAmount,
                           float ageInTicks, float headYaw, float headPitch) {
+        float partial = ageInTicks - entity.tickCount;
+        float yaw = Mth.rotLerp(partial, entity.yBodyRotO, entity.yBodyRot);
+        double cos = Mth.cos(yaw * Mth.DEG_TO_RAD), sin = Mth.sin(yaw * Mth.DEG_TO_RAD);
+        double unit = 1.5 * entity.getWormSize() / 16.0; // Bloecke je Modellpixel
+        Vec3 head = entity.getPosition(partial);
+        float lastX = 0, lastZ = -20;
         for (int i = 0; i < SEGMENTS; i++) {
-            root.getChild("segment" + i).x = Mth.sin(ageInTicks * 0.15f - i * 0.9f) * (2f + i * 0.5f);
+            ModelPart part = root.getChild("segment" + i);
+            double back = (-4 + i * 14) * unit;
+            float x = 0, z = -4 + i * 14, y = 8 - (2f - i * 0.36f);
+            if (back > 0) {
+                Vec3 offset = entity.pointBehind(head, yaw, back).subtract(head);
+                x = (float) ((offset.x * cos + offset.z * sin) / unit);
+                z = (float) ((offset.x * sin - offset.z * cos) / unit);
+                y -= (float) (offset.y / unit);
+            }
+            part.x = x;
+            part.z = z;
+            part.y = y + Math.max(0f, Mth.sin(i * 0.55f - ageInTicks * 0.12f)) * 11f * Math.min(1f, i / 3f);
+            float dx = lastX - x, dz = lastZ - z;
+            part.yRot = dx * dx + dz * dz > 0.01f ? (float) Mth.atan2(-dx, -dz) : 0f;
+            lastX = x;
+            lastZ = z;
         }
     }
 }

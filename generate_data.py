@@ -53,11 +53,12 @@ write(f"{D}/loot_tables/blocks/gray_door.json", {"type": "minecraft:block", "poo
 # ---------- Gegenstaende ----------
 weapons = ["black_longsword", "bone_dagger", "worm_hook"]
 armor = [f"{p}_{t}" for p in ("black", "suit") for t in ("helmet", "chestplate", "leggings", "boots")]
-for i in weapons + armor + ["worm_tooth", "energy_dust", "star_compass", "tribe_book", "sieve", "impure_dust"]:
+for i in weapons + armor + ["worm_tooth", "energy_dust", "star_compass", "tribe_book", "sieve", "impure_dust", "crude_oil", "fuel",
+                              "raw_worm_meat", "baby_worm", "water_of_life"]:
     write(f"{A}/models/item/{i}.json", {
         "parent": "minecraft:item/handheld" if i in weapons else "minecraft:item/generated",
         "textures": {"layer0": f"{M}:item/{i}"}})
-for m in ["desert_soldier", "desert_nomad", "sandworm", "ornithopter", "warlord"]:
+for m in ["desert_soldier", "desert_nomad", "sandworm", "ornithopter", "warlord", "baby_worm"]:
     write(f"{A}/models/item/{m}_spawn_egg.json", {"parent": "minecraft:item/template_spawn_egg"})
 
 
@@ -113,6 +114,16 @@ write(f"{A}/models/item/tribe_banner.json", {"parent": f"{M}:block/tribe_banner"
 write(f"{D}/loot_tables/blocks/tribe_banner.json", {"type": "minecraft:block", "pools": [{
     "rolls": 1, "entries": [{"type": "minecraft:item", "name": f"{M}:tribe_banner"}]}]})
 
+for b, textures in [("oil_deposit", None), ("refinery", True)]:
+    model = ({"parent": "minecraft:block/cube_bottom_top", "textures": {
+        "side": f"{M}:block/refinery_side", "top": f"{M}:block/thumper_top", "bottom": f"{M}:block/dark_metal"}}
+        if textures else {"parent": "minecraft:block/cube_all", "textures": {"all": f"{M}:block/oil_deposit"}})
+    write(f"{A}/models/block/{b}.json", model)
+    write(f"{A}/blockstates/{b}.json", {"variants": {"": {"model": f"{M}:block/{b}"}}})
+    write(f"{A}/models/item/{b}.json", {"parent": f"{M}:block/{b}"})
+write(f"{D}/loot_tables/blocks/oil_deposit.json", {"type": "minecraft:block", "pools": [{
+    "rolls": 1, "entries": [{"type": "minecraft:item", "name": f"{M}:crude_oil"}]}]})
+
 # ---------- Stufen ----------
 for base in ["sand_concrete", "palace_stone"]:
     name = f"{base}_stairs"
@@ -166,6 +177,11 @@ de = {
     "block.sandwelt.tribe_banner": "Stammes-Banner", "item.sandwelt.tribe_book": "Stammes-Buch",
     "item.sandwelt.sieve": "Sieb", "item.sandwelt.impure_dust": "Unreiner Kristallstaub",
     "entity.sandwelt.rocket": "Kampfrakete",
+    "block.sandwelt.oil_deposit": "Ölvorkommen", "block.sandwelt.refinery": "Raffinerie-Maschine",
+    "item.sandwelt.crude_oil": "Rohöl", "item.sandwelt.fuel": "Treibstoff",
+    "item.sandwelt.raw_worm_meat": "Rohes Wurmfleisch", "item.sandwelt.baby_worm": "Baby-Sandwurm",
+    "item.sandwelt.baby_worm_spawn_egg": "Baby-Sandwurm Spawn-Ei", "item.sandwelt.water_of_life": "Wasser des Lebens",
+    "entity.sandwelt.baby_worm": "Baby-Sandwurm",
     "block.sandwelt.sand_concrete_stairs": "Sandbetonstufen",
     "block.sandwelt.palace_stone_stairs": "Palaststeinstufen",
     "entity.sandwelt.warlord": "Der Schwebende Kriegsherr",
